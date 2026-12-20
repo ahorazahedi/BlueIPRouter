@@ -1,6 +1,35 @@
 import BlueIPRouterCore
 import SwiftUI
 
+/// A user-saved named DNS server shown as a reusable chip and dropdown option in DNSView.
+struct SavedDNSServer: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var ip: String
+
+    var displayLabel: String { "\(name) (\(ip))" }
+}
+
+enum SavedDNSStore {
+    private static let key = "blueiprouter.savedDNSServers"
+
+    static func load() -> [SavedDNSServer] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let list = try? JSONDecoder().decode([SavedDNSServer].self, from: data) else {
+            return [
+                SavedDNSServer(name: "Google DNS", ip: "8.8.8.8"),
+                SavedDNSServer(name: "Cloudflare", ip: "1.1.1.1")
+            ]
+        }
+        return list
+    }
+
+    static func save(_ list: [SavedDNSServer]) {
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+}
+
 /// One resolver from `scutil --dns` and the path packets to it take.
 struct SystemResolver: Identifiable, Hashable, Sendable {
     var id: Int
@@ -55,7 +84,7 @@ extension Probes {
     static func dnsLeakTest() async throws -> DNSLeakResult {
         let (idData, _) = try await httpsGet(host: "bash.ws", path: "/id", interface: nil)
         let id = String(decoding: split(idData).body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty, id.allSatisfy(\.isNumber) else { throw ProbeError.badResponse("Leak test service did not return an id") }
+        guard !id.isEmpty, id.allSatisfy(\.isHexDigit) else { throw ProbeError.badResponse("Leak test service did not return an id") }
         await withTaskGroup(of: Void.self) { group in
             for i in 1...10 {
                 group.addTask { _ = Resolver.resolve("\(i).\(id).bash.ws", timeout: 3) }
@@ -83,6 +112,19 @@ extension Probes {
 struct DNSView: View {
     @Environment(AppModel.self) private var model
     @State private var resolvers: [SystemResolver] = []
+    @State private var savedDNS: [SavedDNSServer] = SavedDNSStore.load()
+
+    // Quick-add DNS server form
+    @State private var newDNSName = ""
+    @State private var newDNSIP = ""
+    @State private var dnsFormError: String?
+
+    // Quick-add per-domain rule form
+    @State private var newDomain = ""
+    @State private var selectedDNSID: UUID?
+    @State private var domainFormError: String?
+
+    // Leak test & advanced editor
     @State private var leak: DNSLeakResult?
     @State private var leakError: String?
     @State private var testing = false
@@ -91,18 +133,22 @@ struct DNSView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: "DNS", subtitle: "Which servers answer your lookups, whether they bypass the VPN, and per-domain resolvers") {
+                PageHeader(title: "DNS", subtitle: "Save named DNS servers, assign which DNS answers each domain, and inspect macOS resolvers") {
                     Button { Task { await reload() } } label: { Label("Reload", systemImage: "arrow.clockwise") }
                 }
                 PendingBanner()
-                leakCard
-                systemCard
+                savedDNSCard
                 perDomainCard
+                systemCard
+                leakCard
             }
             .padding(24)
         }
-        .task { await reload() }
-        .sheet(item: $editing) { r in ResolverEditor(resolver: r).environment(model) }
+        .task {
+            if selectedDNSID == nil { selectedDNSID = savedDNS.first?.id }
+            await reload()
+        }
+        .sheet(item: $editing) { r in ResolverEditor(resolver: r, savedDNS: savedDNS).environment(model) }
     }
 
     private func reload() async {
@@ -110,6 +156,276 @@ struct DNSView: View {
     }
 
     private var tunnel: String? { model.fullTunnel?.name }
+
+    private func friendlyLabel(for ip: String) -> String {
+        if let saved = savedDNS.first(where: { $0.ip == ip }) {
+            return "\(saved.name) · \(saved.ip)"
+        }
+        return ip
+    }
+
+    // MARK: - 1. Saved DNS Servers (Rabbit-style reusable list)
+
+    private var savedDNSCard: some View {
+        Card("Saved DNS servers", symbol: "server.rack") {
+            Text("Save DNS servers you use often (for example an internal office DNS or Google DNS) so you can pick them from a dropdown when adding domains below.")
+                .font(.callout).foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                TextField("Name (e.g. Office DNS)", text: $newDNSName)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 190)
+                    .onSubmit(addSavedDNS)
+                TextField("IP address (e.g. 8.8.8.8)", text: $newDNSIP)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+                    .frame(width: 190)
+                    .onSubmit(addSavedDNS)
+                Button(action: addSavedDNS) {
+                    Label("Add DNS", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(newDNSName.trimmingCharacters(in: .whitespaces).isEmpty || newDNSIP.trimmingCharacters(in: .whitespaces).isEmpty)
+                Spacer()
+            }
+
+            if let err = dnsFormError {
+                Label(err, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red)
+            }
+
+            // Quick-add preset buttons
+            HStack(spacing: 8) {
+                Text("Presets:")
+                    .font(.caption).foregroundStyle(.secondary)
+                presetDNSButton(name: "Google DNS", ip: "8.8.8.8")
+                presetDNSButton(name: "Cloudflare", ip: "1.1.1.1")
+                presetDNSButton(name: "Quad9", ip: "9.9.9.9")
+                Spacer()
+            }
+
+            if !savedDNS.isEmpty {
+                Divider()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(savedDNS) { server in
+                            HStack(spacing: 6) {
+                                Image(systemName: "network")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Text(server.name)
+                                    .font(.callout.weight(.medium))
+                                Text(server.ip)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                Button {
+                                    removeSavedDNS(server)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Remove \(server.name)")
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.secondary.opacity(0.12))
+                            .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func presetDNSButton(name: String, ip: String) -> some View {
+        Button("\(name) (\(ip))") {
+            guard !savedDNS.contains(where: { $0.ip == ip }) else { return }
+            let server = SavedDNSServer(name: name, ip: ip)
+            savedDNS.append(server)
+            SavedDNSStore.save(savedDNS)
+            if selectedDNSID == nil { selectedDNSID = server.id }
+            dnsFormError = nil
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(savedDNS.contains(where: { $0.ip == ip }))
+    }
+
+    private func addSavedDNS() {
+        let name = newDNSName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ip = newDNSIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { dnsFormError = "Enter a name for this DNS server."; return }
+        guard IPv4.isValid(ip) else { dnsFormError = "Enter a valid IPv4 address (e.g. 8.8.8.8)."; return }
+        guard !savedDNS.contains(where: { $0.ip == ip }) else { dnsFormError = "\(ip) is already saved."; return }
+        let server = SavedDNSServer(name: name, ip: ip)
+        savedDNS.append(server)
+        SavedDNSStore.save(savedDNS)
+        selectedDNSID = server.id
+        newDNSName = ""
+        newDNSIP = ""
+        dnsFormError = nil
+    }
+
+    private func removeSavedDNS(_ server: SavedDNSServer) {
+        savedDNS.removeAll { $0.id == server.id }
+        SavedDNSStore.save(savedDNS)
+        if selectedDNSID == server.id { selectedDNSID = savedDNS.first?.id }
+    }
+
+    // MARK: - 2. Per-domain DNS routing (inline quick-add + friendly DNS picker)
+
+    private var perDomainCard: some View {
+        Card("Per-domain DNS", symbol: "arrow.triangle.branch",
+             trailing: AnyView(Button { editing = DomainResolver(domain: "", nameservers: []) } label: { Label("Advanced…", systemImage: "slider.horizontal.3") })) {
+            Text("Send lookups for a domain and its subdomains to a specific DNS server. Written to /etc/resolver by the background service so internal domains work even when a full-tunnel VPN is connected.")
+                .font(.callout).foregroundStyle(.secondary)
+
+            // Quick inline add row
+            HStack(spacing: 8) {
+                TextField("Domain (e.g. app.example.com)", text: $newDomain)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+                    .onSubmit(quickAddDomainResolver)
+
+                Picker("DNS", selection: $selectedDNSID) {
+                    if savedDNS.isEmpty {
+                        Text("Add a DNS above").tag(UUID?.none)
+                    } else {
+                        ForEach(savedDNS) { server in
+                            Text(server.displayLabel).tag(UUID?.some(server.id))
+                        }
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 210)
+
+                Button(action: quickAddDomainResolver) {
+                    Label("Add", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty || savedDNS.isEmpty)
+            }
+
+            if let err = domainFormError {
+                Label(err, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red)
+            }
+
+            if model.workspace.automation.resolvers.isEmpty {
+                Text("No per-domain DNS rules yet. Add a domain above and click Apply.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                Divider()
+                ForEach(model.workspace.automation.resolvers) { r in
+                    HStack(spacing: 10) {
+                        Toggle("", isOn: Binding(get: { r.enabled }, set: { v in
+                            if let i = model.workspace.automation.resolvers.firstIndex(where: { $0.id == r.id }) {
+                                model.workspace.automation.resolvers[i].enabled = v
+                            }
+                        }))
+                        .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+
+                        Text("*.\(r.domain)")
+                            .font(.body.monospaced())
+                            .foregroundStyle(r.enabled ? .primary : .secondary)
+
+                        Image(systemName: "arrow.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+
+                        HStack(spacing: 6) {
+                            ForEach(r.nameservers, id: \.self) { ns in
+                                Pill(text: friendlyLabel(for: ns), color: .secondary)
+                            }
+                        }
+
+                        Spacer()
+
+                        if model.net.helperStatus?.resolvers?.active.contains(r.domain.lowercased()) == true {
+                            Pill(text: "Active", color: .green)
+                        }
+                        Button("Edit…") { editing = r }
+                            .controlSize(.small)
+                        Button(role: .destructive) {
+                            model.workspace.automation.resolvers.removeAll { $0.id == r.id }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            ForEach(model.net.helperStatus?.resolvers?.errors ?? [], id: \.self) {
+                Label($0, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout)
+            }
+
+            let foreign = model.net.resolverFiles.filter { !$0.managed }
+            if !foreign.isEmpty {
+                Divider()
+                Text("Other files in /etc/resolver (not managed by BlueIPRouter)").font(.caption).foregroundStyle(.secondary)
+                ForEach(foreign, id: \.domain) { f in
+                    Text("*.\(f.domain) → \(f.nameservers.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func quickAddDomainResolver() {
+        let domain = newDomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let dnsID = selectedDNSID, let server = savedDNS.first(where: { $0.id == dnsID }) else {
+            domainFormError = "Select or add a saved DNS server first."
+            return
+        }
+        let candidate = DomainResolver(domain: domain, nameservers: [server.ip], enabled: true)
+        if let err = candidate.validationError {
+            domainFormError = err
+            return
+        }
+        if let i = model.workspace.automation.resolvers.firstIndex(where: { $0.domain.lowercased() == domain }) {
+            model.workspace.automation.resolvers[i].nameservers = [server.ip]
+            model.workspace.automation.resolvers[i].enabled = true
+        } else {
+            model.workspace.automation.resolvers.append(candidate)
+        }
+        newDomain = ""
+        domainFormError = nil
+    }
+
+    // MARK: - 3. Active macOS resolvers
+
+    private var systemCard: some View {
+        Card("Resolvers macOS uses", symbol: "list.bullet.rectangle") {
+            if resolvers.isEmpty { Text("Loading…").foregroundStyle(.secondary) }
+            ForEach(resolvers) { r in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(r.domain.map { "For *.\($0)" } ?? "Default (all other names)").fontWeight(.medium)
+                        if let i = r.interface { Pill(text: "\(model.displayName(i)) (\(i))", color: .secondary) }
+                        Spacer()
+                    }
+                    ForEach(r.nameservers, id: \.self) { ns in
+                        HStack {
+                            Text(friendlyLabel(for: ns)).font(.callout.monospaced())
+                            if let via = r.paths[ns] {
+                                Text("reached via \(model.displayName(via)) (\(via))").font(.caption).foregroundStyle(.secondary)
+                                if let tunnel, via != tunnel, !(IPv4.isPrivate(ns) && r.domain != nil) {
+                                    Pill(text: "Outside the VPN tunnel", color: .orange, symbol: "exclamationmark.triangle")
+                                }
+                            }
+                        }
+                    }
+                }
+                Divider()
+            }
+            Text("A resolver reached outside the tunnel sees which sites you look up. Fix it with a per-domain resolver above, DNS settings on the adapter, or the VPN's own DNS option.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - 4. DNS leak test
 
     private var leakCard: some View {
         Card("DNS leak test", symbol: "drop.triangle",
@@ -142,66 +458,6 @@ struct DNSView: View {
             }
         }
     }
-
-    private var systemCard: some View {
-        Card("Resolvers macOS uses", symbol: "server.rack") {
-            if resolvers.isEmpty { Text("Loading…").foregroundStyle(.secondary) }
-            ForEach(resolvers) { r in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(r.domain.map { "For *.\($0)" } ?? "Default (all other names)").fontWeight(.medium)
-                        if let i = r.interface { Pill(text: "\(model.displayName(i)) (\(i))", color: .secondary) }
-                        Spacer()
-                    }
-                    ForEach(r.nameservers, id: \.self) { ns in
-                        HStack {
-                            Text(ns).font(.callout.monospaced())
-                            if let via = r.paths[ns] {
-                                Text("reached via \(model.displayName(via)) (\(via))").font(.caption).foregroundStyle(.secondary)
-                                if let tunnel, via != tunnel, !(IPv4.isPrivate(ns) && r.domain != nil) {
-                                    Pill(text: "Outside the VPN tunnel", color: .orange, symbol: "exclamationmark.triangle")
-                                }
-                            }
-                        }
-                    }
-                }
-                Divider()
-            }
-            Text("A resolver reached outside the tunnel sees which sites you look up. Fix it with a per-domain resolver below, DNS settings on the adapter, or the VPN's own DNS option.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private var perDomainCard: some View {
-        Card("Per-domain resolvers", symbol: "arrow.triangle.branch",
-             trailing: AnyView(Button { editing = DomainResolver(domain: "", nameservers: []) } label: { Label("Add", systemImage: "plus") })) {
-            Text("Send lookups for a domain and its subdomains to specific name servers (for example an internal domain to your company or university DNS). Written to /etc/resolver by the background service.")
-                .font(.callout).foregroundStyle(.secondary)
-            ForEach(model.workspace.automation.resolvers) { r in
-                HStack {
-                    Toggle("", isOn: Binding(get: { r.enabled }, set: { v in
-                        if let i = model.workspace.automation.resolvers.firstIndex(where: { $0.id == r.id }) { model.workspace.automation.resolvers[i].enabled = v }
-                    })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
-                    Text("*.\(r.domain)").font(.body.monospaced())
-                    Text("→ \(r.nameservers.joined(separator: ", "))").font(.callout.monospaced()).foregroundStyle(.secondary)
-                    Spacer()
-                    if model.net.helperStatus?.resolvers?.active.contains(r.domain.lowercased()) == true { Pill(text: "Active", color: .green) }
-                    Button("Edit…") { editing = r }
-                    Button(role: .destructive) { model.workspace.automation.resolvers.removeAll { $0.id == r.id } } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless)
-                }
-            }
-            ForEach(model.net.helperStatus?.resolvers?.errors ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout) }
-            let foreign = model.net.resolverFiles.filter { !$0.managed }
-            if !foreign.isEmpty {
-                Divider()
-                Text("Other files in /etc/resolver (not managed by BlueIPRouter)").font(.caption).foregroundStyle(.secondary)
-                ForEach(foreign, id: \.domain) { f in
-                    Text("*.\(f.domain) → \(f.nameservers.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
 }
 
 struct ResolverEditor: View {
@@ -209,10 +465,12 @@ struct ResolverEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var resolver: DomainResolver
     @State private var servers = ""
+    let savedDNS: [SavedDNSServer]
 
-    init(resolver: DomainResolver) {
+    init(resolver: DomainResolver, savedDNS: [SavedDNSServer] = []) {
         _resolver = State(initialValue: resolver)
         _servers = State(initialValue: resolver.nameservers.joined(separator: " "))
+        self.savedDNS = savedDNS
     }
 
     private var draft: DomainResolver {
@@ -226,9 +484,28 @@ struct ResolverEditor: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Per-domain Resolver").font(.title2.weight(.semibold))
             Form {
-                TextField("Domain", text: $resolver.domain, prompt: Text("example.com"))
-                TextField("Name servers", text: $servers, prompt: Text("10.0.0.53 10.0.0.54"))
+                TextField("Domain", text: $resolver.domain, prompt: Text("app.example.com"))
+                TextField("Name servers", text: $servers, prompt: Text("8.8.8.8 1.1.1.1"))
                 Toggle("Enabled", isOn: $resolver.enabled)
+            }
+            if !savedDNS.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Click to insert a saved DNS:").font(.caption).foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(savedDNS) { server in
+                                Button(server.displayLabel) {
+                                    let existing = servers.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\n" }).map(String.init)
+                                    if !existing.contains(server.ip) {
+                                        servers = (existing + [server.ip]).joined(separator: " ")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
             }
             Text("Tip: if the name server is only reachable through a VPN, also add a routing rule that sends its IP through that VPN.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -248,7 +525,7 @@ struct ResolverEditor: View {
                 .disabled(draft.validationError != nil)
             }
         }
-        .padding(24)
-        .frame(width: 480)
+        .padding(20)
+        .frame(width: 440)
     }
 }
