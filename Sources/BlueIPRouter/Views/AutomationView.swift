@@ -9,17 +9,11 @@ struct AutomationView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: L10n.tr("Automation"), subtitle: L10n.tr("React when a VPN connects or drops, or when you change networks")) {
+                PageHeader(title: L10n.tr("Triggers"), subtitle: L10n.tr("React when a VPN connects or drops, or when you change networks")) {
                     Button { editing = TriggerRule(name: "", event: .tunnelDown, actions: [], notify: true) } label: {
                         Label(L10n.tr("New Trigger"), systemImage: "plus")
                     }
                     .buttonStyle(.borderedProminent)
-                }
-                PendingBanner()
-                if !model.backgroundServiceRunning {
-                    Banner(symbol: "exclamationmark.triangle", tint: .yellow, title: L10n.tr("Triggers need the background service"),
-                           message: L10n.tr("The service watches the network and runs triggers, even when this app is closed."),
-                           actions: AnyView(Button(L10n.tr("Turn On")) { Task { await model.setService(enabled: true) } }))
                 }
                 Card(L10n.tr("Triggers"), symbol: "bolt.badge.automatic") {
                     if model.workspace.automation.triggers.isEmpty {

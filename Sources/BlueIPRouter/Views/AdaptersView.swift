@@ -6,31 +6,46 @@ struct AdaptersView: View {
     @State private var selected: String?
 
     var body: some View {
-        @Bindable var model = model
-        HSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                List(selection: $selected) {
-                    Section(L10n.tr("Active")) {
-                        ForEach(model.visibleInterfaces.filter(\.isActive)) { row($0) }
-                    }
-                    Section(L10n.tr("Inactive")) {
-                        ForEach(model.visibleInterfaces.filter { !$0.isActive }) { row($0) }
-                    }
-                }
-                Divider()
-                Toggle(L10n.tr("Show system interfaces"), isOn: $model.workspace.settings.showSystemInterfaces)
-                    .padding(10).font(.callout)
+        VStack(alignment: .leading, spacing: 16) {
+            PageHeader(title: L10n.tr("Network Adapters"), subtitle: L10n.tr("Addresses, traffic and controls for each connection"))
+            HStack(alignment: .top, spacing: 16) {
+                adapterList.frame(width: 290)
+                detail
             }
-            .frame(minWidth: 250, idealWidth: 290, maxWidth: 360)
+        }
+        .padding(24)
+    }
 
-            Group {
-                if let name = selected ?? model.net.primaryInterface, let info = model.interface(name) {
-                    AdapterDetail(info: info).id(info.name)
-                } else {
-                    ContentUnavailableView(L10n.tr("Select an adapter"), systemImage: "network")
+    private var adapterList: some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: 0) {
+            List(selection: $selected) {
+                Section(L10n.tr("Active")) {
+                    ForEach(model.visibleInterfaces.filter(\.isActive)) { row($0) }
+                }
+                Section(L10n.tr("Inactive")) {
+                    ForEach(model.visibleInterfaces.filter { !$0.isActive }) { row($0) }
                 }
             }
-            .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+            .scrollContentBackground(.hidden)
+            Divider()
+            Toggle(L10n.tr("Show system interfaces"), isOn: $model.workspace.settings.showSystemInterfaces)
+                .padding(10).font(.callout)
+        }
+        .frame(maxHeight: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let name = selected ?? model.net.primaryInterface, let info = model.interface(name) {
+            AdapterDetail(info: info).id(info.name)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView(L10n.tr("Select an adapter"), systemImage: "network")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -78,7 +93,7 @@ struct AdapterDetail: View {
                         if s.ipv4.isEmpty && s.ipv6.isEmpty { Text(L10n.tr("No addresses")).foregroundStyle(.secondary) }
                         KeyValueRow(key: "MAC", value: s.mac ?? "")
                         KeyValueRow(key: L10n.tr("Router"), value: info.router ?? "")
-                        KeyValueRow(key: "DNS", value: info.dns.joined(separator: ", "))
+                        KeyValueRow(key: "DNS", value: info.dns.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", "))
                     }
                     Card(L10n.tr("Traffic"), symbol: "arrow.up.arrow.down") {
                         KeyValueRow(key: L10n.tr("Download"), value: formatRate(model.rates[info.name]?.rx), mono: false)
@@ -119,8 +134,9 @@ struct AdapterDetail: View {
                 }
                 actions
             }
-            .padding(24)
+            .padding(.bottom, 8)
         }
+        .scrollIndicators(.automatic)
         .onAppear {
             alias = model.workspace.aliases[info.name] ?? ""
             mtu = "\(s.mtu)"

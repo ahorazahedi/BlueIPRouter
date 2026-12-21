@@ -85,6 +85,7 @@ struct RoutingTableView: View {
                 TableColumn(L10n.tr("Expire")) { e in Text(e.expire).foregroundStyle(.secondary) }
                     .width(60)
             }
+            .cardTable()
             .contextMenu(forSelectionType: RouteEntry.ID.self) { ids in
                 if let id = ids.first, let e = entries.first(where: { $0.id == id }) {
                     if let cidr = e.cidr, cidr.prefix > 0 {

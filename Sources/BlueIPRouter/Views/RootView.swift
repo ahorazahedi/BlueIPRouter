@@ -7,59 +7,45 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            List(selection: $model.selection) {
-                Section(L10n.tr("Overview")) {
-                    row(.dashboard)
-                    row(.connections)
-                    row(.traffic)
-                    row(.speedTest)
-                }
-                Section(L10n.tr("Routing")) {
-                    row(.rules, badge: model.pendingChanges.count)
-                    row(.profiles)
-                    row(.killSwitch, badge: model.killSwitchPending ? 1 : 0)
-                    row(.blockList)
-                    row(.routes)
-                    row(.pathCheck)
-                    row(.dns)
-                    row(.leakCheck)
-                }
-                Section(L10n.tr("System")) {
-                    row(.adapters)
-                    row(.automation, badge: model.automationPending ? 1 : 0)
-                    row(.service)
-                    row(.backup)
-                    row(.activity)
-                    row(.about)
+            List(selection: groupBinding) {
+                ForEach(SidebarGroup.allCases) { g in
+                    groupRow(g)
                 }
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 210, ideal: 230)
             .safeAreaInset(edge: .bottom) { SidebarFooter() }
         } detail: {
-            Group {
-                switch model.selection ?? .dashboard {
-                case .dashboard: DashboardView()
-                case .connections: ConnectionsView()
-                case .traffic: TrafficView()
-                case .speedTest: SpeedTestView()
-                case .profiles: ProfilesView()
-                case .blockList: BlockListView()
-                case .dns: DNSView()
-                case .leakCheck: LeakCheckView()
-                case .automation: AutomationView()
-                case .rules: RulesView()
-                case .killSwitch: KillSwitchView()
-                case .routes: RoutingTableView()
-                case .pathCheck: PathCheckView()
-                case .adapters: AdaptersView()
-                case .service: ServiceView()
-                case .backup: BackupView()
-                case .activity: ActivityView()
-                case .about: ScrollView { AboutView() }
+            VStack(spacing: 0) {
+                GroupTabBar()
+                Group {
+                    switch model.selection ?? .dashboard {
+                    case .dashboard: DashboardView()
+                    case .connections: ConnectionsView()
+                    case .traffic: TrafficView()
+                    case .speedTest: SpeedTestView()
+                    case .profiles: ProfilesView()
+                    case .blockList: BlockListView()
+                    case .dns: DNSView()
+                    case .leakCheck: LeakCheckView()
+                    case .automation: AutomationView()
+                    case .rules: RulesView()
+                    case .killSwitch: KillSwitchView()
+                    case .routes: RoutingTableView()
+                    case .pathCheck: PathCheckView()
+                    case .adapters: AdaptersView()
+                    case .service: ServiceView()
+                    case .backup: BackupView()
+                    case .activity: ActivityView()
+                    case .about: ScrollView { AboutView() }
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                PendingBar()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: model.selection) { _, new in
+            if let new { model.lastPage[new.group] = new }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -73,17 +59,6 @@ struct RootView: View {
                     Task { await model.refresh() }
                 } label: { Label(L10n.tr("Refresh"), systemImage: "arrow.clockwise") }
                     .help(L10n.tr("Refresh network state (⌘R)"))
-                Button {
-                    Task { await model.apply() }
-                } label: {
-                    Label(model.hasPending ? L10n.tr("Apply (%@)", L10n.pluralChange(model.pendingCount)) : L10n.tr("Applied"),
-                          systemImage: model.hasPending ? "checkmark.seal" : "checkmark.seal.fill")
-                }
-                .labelStyle(.titleAndIcon)
-                .buttonStyle(.borderedProminent)
-                .tint(model.hasPending ? .accentColor : .green)
-                .disabled(!model.hasPending)
-                .help(L10n.tr("Write your rules to the system and update routes (⌘↩)"))
             }
         }
         .sheet(isPresented: $model.showImport) { ImportRoutesSheet().environment(model) }
@@ -97,10 +72,85 @@ struct RootView: View {
         .task { await model.start() }
     }
 
-    private func row(_ item: SidebarItem, badge: Int = 0) -> some View {
-        Label(item.title, systemImage: item.symbol)
-            .badge(badge)
-            .tag(item)
+    private var groupBinding: Binding<SidebarGroup?> {
+        Binding(get: { (model.selection ?? .dashboard).group },
+                set: { g in
+                    guard let g, g != (model.selection ?? .dashboard).group else { return }
+                    model.selection = model.lastPage[g] ?? g.items[0]
+                })
+    }
+
+    private func badge(_ g: SidebarGroup) -> Int {
+        switch g {
+        case .rules: return model.pendingChanges.count + (model.automationPending ? 1 : 0)
+        case .protection: return model.killSwitchPending ? 1 : 0
+        case .home: return model.attentionItems.count
+        default: return 0
+        }
+    }
+
+    private func groupRow(_ g: SidebarGroup) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(g.title)
+                Text(g.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        } icon: {
+            Image(systemName: g.symbol)
+        }
+        .padding(.vertical, 3)
+        .badge(badge(g))
+        .tag(g)
+    }
+}
+
+/// Tabs for the pages of the current sidebar group. Hidden for groups with a single page.
+struct GroupTabBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let current = model.selection ?? .dashboard
+        let items = current.group.items
+        if items.count > 1 {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    ForEach(items) { item in
+                        tab(item, selected: item == current)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                Divider()
+            }
+            .background(.bar)
+        }
+    }
+
+    private func tab(_ item: SidebarItem, selected: Bool) -> some View {
+        Button { model.selection = item } label: {
+            HStack(spacing: 6) {
+                Image(systemName: item.symbol).imageScale(.small)
+                Text(item.tabTitle).lineLimit(1)
+                if dot(item) { Circle().fill(Color.orange).frame(width: 6, height: 6) }
+            }
+            .font(.callout.weight(selected ? .semibold : .regular))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .background(Capsule().fill(selected ? Color.accentColor.opacity(0.15) : Color.clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dot(_ item: SidebarItem) -> Bool {
+        switch item {
+        case .rules: return !model.pendingChanges.isEmpty
+        case .automation, .profiles: return model.automationPending
+        case .killSwitch: return model.killSwitchPending
+        default: return false
+        }
     }
 }
 
@@ -175,8 +225,8 @@ struct SidebarFooter: View {
 
     private var serviceText: String {
         let s = model.net.service
-        if s.daemonInstalled && s.loaded { return L10n.tr("Persistence on") }
-        if s.helperInstalled { return L10n.tr("Persistence off") }
+        if s.daemonInstalled && s.loaded { return L10n.tr("Background service on") }
+        if s.helperInstalled { return L10n.tr("Background service off") }
         return L10n.tr("Helper not installed")
     }
 }

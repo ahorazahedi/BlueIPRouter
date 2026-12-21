@@ -25,6 +25,7 @@ struct ImportRoutesSheet: View {
                     TableColumn(L10n.tr("Interface")) { c in Text("\(model.displayName(c.entry.netif)) (\(c.entry.netif))") }
                     TableColumn(L10n.tr("Becomes rule via")) { c in Text(model.describe(c.via)).foregroundStyle(.secondary) }
                 }
+                .cardTable()
                 .frame(height: 260)
                 HStack {
                     Button(L10n.tr("Select All")) { chosen = Set(candidates.map(\.id)) }

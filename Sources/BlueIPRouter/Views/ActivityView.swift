@@ -26,6 +26,7 @@ struct ActivityView: View {
                         .width(min: 200, ideal: 300)
                     TableColumn(L10n.tr("Details")) { e in Text(e.detail).lineLimit(2).foregroundStyle(.secondary).font(.callout) }
                 }
+                .cardTable()
                 if let id = selection, let e = model.activity.first(where: { $0.id == id }), !e.detail.isEmpty {
                     Card(L10n.tr("Output"), symbol: "terminal") {
                         ScrollView {
@@ -86,7 +87,7 @@ struct SettingsView: View {
                 Toggle(L10n.tr("Check for new versions once a day"), isOn: $model.workspace.settings.checkForUpdates)
                 Button(L10n.tr("Check Now")) { Task { await model.checkForUpdates(manual: true) } }
             }
-            Section(L10n.tr("Persistence & backups")) {
+            Section(L10n.tr("Background service & backups")) {
                 Stepper(L10n.tr("Service checks every %lld s", model.workspace.settings.serviceIntervalSeconds),
                         value: $model.workspace.settings.serviceIntervalSeconds, in: 15...3600, step: 15)
                 Stepper(L10n.tr("Keep %lld automatic snapshots", model.workspace.settings.autoBackupLimit),

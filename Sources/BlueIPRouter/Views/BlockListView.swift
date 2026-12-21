@@ -14,7 +14,6 @@ struct BlockListView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(title: L10n.tr("Block List"), subtitle: L10n.tr("Stop every connection to an address, network or domain — through any interface, the VPN included"))
-            PendingBanner()
             statusCard
             addBar
             if entries.isEmpty {
@@ -46,6 +45,7 @@ struct BlockListView: View {
                     TableColumn(L10n.tr("Note")) { e in Text(e.note).foregroundStyle(.secondary) }
                     TableColumn(L10n.tr("Status")) { e in statusPill(e) }.width(min: 90, ideal: 110)
                 }
+                .cardTable()
                 .contextMenu(forSelectionType: UUID.self) { ids in
                     if let id = ids.first, let e = entries.first(where: { $0.id == id }), case .cidr(let c)? = KSEntry.parse(e.value) {
                         Button(L10n.tr("Check Path")) { model.openPathCheck(String(c.split(separator: "/").first ?? "")) }

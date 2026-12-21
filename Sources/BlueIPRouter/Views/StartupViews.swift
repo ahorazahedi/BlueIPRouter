@@ -68,7 +68,7 @@ struct SetupAssistant: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L10n.tr("Welcome to BlueIPRouter")).font(.title.weight(.semibold))
-                    Text(L10n.tr("Set up how routing starts. Everything here can be changed later in Persistence."))
+                    Text(L10n.tr("Set up how routing starts. Everything here can be changed later in Settings › Background Service."))
                         .foregroundStyle(.secondary)
                 }
             }

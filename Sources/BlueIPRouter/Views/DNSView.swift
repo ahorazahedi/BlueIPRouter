@@ -124,23 +124,27 @@ struct DNSView: View {
     @State private var selectedDNSID: UUID?
     @State private var domainFormError: String?
 
-    // Leak test & advanced editor
-    @State private var leak: DNSLeakResult?
-    @State private var leakError: String?
-    @State private var testing = false
+    // Advanced editor
     @State private var editing: DomainResolver?
+    @State private var showAdvanced = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: L10n.tr("DNS"), subtitle: L10n.tr("Save named DNS servers, assign which DNS answers each domain, and inspect macOS resolvers")) {
+                PageHeader(title: L10n.tr("DNS"), subtitle: L10n.tr("Which servers look up website names for this Mac")) {
                     Button { Task { await reload() } } label: { Label(L10n.tr("Reload"), systemImage: "arrow.clockwise") }
                 }
-                PendingBanner()
-                savedDNSCard
-                perDomainCard
-                systemCard
-                leakCard
+                statusCard
+                Card {
+                    DisclosureGroup(L10n.tr("Advanced: saved servers and per-domain DNS"), isExpanded: $showAdvanced) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            savedDNSCard
+                            perDomainCard
+                            systemCard
+                        }
+                        .padding(.top, 10)
+                    }
+                }
             }
             .padding(24)
         }
@@ -155,7 +159,7 @@ struct DNSView: View {
         resolvers = await Task.detached { DNSInspector.resolvers() }.value
     }
 
-    private var tunnel: String? { model.fullTunnel?.name }
+    private var tunnel: String? { model.vpnEgress?.name }
 
     private func friendlyLabel(for ip: String) -> String {
         if let saved = savedDNS.first(where: { $0.ip == ip }) {
@@ -425,38 +429,48 @@ struct DNSView: View {
         }
     }
 
-    // MARK: - 4. DNS leak test
+    // MARK: - Status
 
-    private var leakCard: some View {
-        Card(L10n.tr("DNS leak test"), symbol: "drop.triangle",
-             trailing: AnyView(Button {
-                 Task {
-                     testing = true
-                     leakError = nil
-                     do { leak = try await Probes.dnsLeakTest() } catch { leakError = error.localizedDescription }
-                     testing = false
-                     model.log(L10n.tr("DNS leak test"), ok: leakError == nil, leak?.servers.map { "\($0.ip) \($0.country ?? "")" }.joined(separator: "\n") ?? leakError ?? "")
-                 }
-             } label: {
-                 if testing { ProgressView().controlSize(.small) } else { Label(L10n.tr("Run Test"), systemImage: "play.fill") }
-             }.disabled(testing))) {
-            Text(L10n.tr("Looks up random names and asks bash.ws which DNS servers fetched them. If those servers belong to your local ISP while you expect the VPN's, DNS is leaking. Uses bash.ws, a third-party service."))
-                .font(.callout).foregroundStyle(.secondary)
-            if let e = leakError { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-            if let leak {
-                if let ip = leak.yourIP {
-                    KeyValueRow(key: L10n.tr("Your IP"), value: "\(ip.flag ?? "") \(ip.ip) · \(ip.country ?? "") \(ip.asn ?? "")", mono: false)
+    /// Default resolvers that are reached outside the full-tunnel VPN.
+    private var leakingServers: [String] {
+        guard let tunnel else { return [] }
+        return resolvers.filter { $0.domain == nil }.flatMap { r in
+            r.nameservers.filter { ns in (r.paths[ns]).map { $0 != tunnel } ?? false }
+        }
+    }
+
+    private var statusCard: some View {
+        let leaking = leakingServers
+        let defaults = resolvers.first { $0.domain == nil }?.nameservers ?? model.net.systemDNS
+        let ok = leaking.isEmpty
+        return Card {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: ok ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                    .font(.system(size: 28)).foregroundStyle(ok ? Color.green : Color.orange)
+                    .frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill((ok ? Color.green : Color.orange).opacity(0.12)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(statusTitle(ok: ok)).font(.title3.weight(.semibold))
+                    Text(defaults.isEmpty ? L10n.tr("No DNS servers found") : L10n.tr("DNS servers: %@", defaults.map(friendlyLabel).joined(separator: ", ")))
+                        .foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                ForEach(leak.servers) { s in
-                    KeyValueRow(key: L10n.tr("DNS server"), value: "\(s.flag ?? "") \(s.ip) · \(s.country ?? "") \(s.asn ?? "")", mono: false)
-                }
-                if let c = leak.conclusion {
-                    let leaking = c.localizedCaseInsensitiveContains("leak") && !c.localizedCaseInsensitiveContains("not leak")
-                    Label(c, systemImage: leaking ? "exclamationmark.octagon.fill" : "checkmark.shield.fill")
-                        .foregroundStyle(leaking ? .red : .green)
-                }
+                Spacer()
+                Button(L10n.tr("Run Leak Check")) { model.selection = .leakCheck }.buttonStyle(.borderedProminent)
+            }
+            if !ok {
+                Text(L10n.tr("%@ can see which sites you visit. Set a per-domain or VPN DNS under Advanced, or use the VPN's DNS option.", leaking.joined(separator: ", ")))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            let custom = model.workspace.automation.resolvers.count
+            if custom > 0 {
+                Text(L10n.tr("Per-domain DNS: %lld domains use their own servers.", custom)).font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func statusTitle(ok: Bool) -> String {
+        if !ok { return L10n.tr("DNS goes outside the VPN") }
+        return tunnel == nil ? L10n.tr("Using your network's DNS") : L10n.tr("DNS goes through the VPN")
     }
 }
 

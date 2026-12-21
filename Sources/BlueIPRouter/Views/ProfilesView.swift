@@ -18,7 +18,6 @@ struct ProfilesView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                PendingBanner()
                 activeCard
                 if auto.profiles.isEmpty {
                     ContentUnavailableView {

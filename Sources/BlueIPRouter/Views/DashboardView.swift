@@ -4,43 +4,153 @@ import SwiftUI
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
 
+    @State private var quickQuery = ""
+    @State private var showIdentity = false
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: L10n.tr("Dashboard"), subtitle: L10n.tr("Where your traffic goes right now")) {
-                    Button { model.selection = .pathCheck } label: { Label(L10n.tr("Check a Path"), systemImage: "magnifyingglass") }
-                }
-
-                if let u = model.availableUpdate {
-                    Banner(symbol: "arrow.down.circle", tint: .blue, title: L10n.tr("BlueIPRouter %@ is available", u.version),
-                           message: L10n.tr("You have %@. Download the new version and replace the app in Applications.", BIR.version),
-                           actions: AnyView(HStack {
-                               Button(L10n.tr("Release Notes")) { NSWorkspace.shared.open(u.pageURL) }
-                               Button(L10n.tr("Download")) { NSWorkspace.shared.open(u.downloadURL ?? u.pageURL) }.buttonStyle(.borderedProminent)
-                           }))
-                }
-                if model.daemonOutdated {
-                    Banner(symbol: "arrow.triangle.2.circlepath", tint: .orange, title: L10n.tr("Background service needs an update"),
-                           message: L10n.tr("The installed helper (%@) is older than this app (%@). Update it once (administrator password).", model.net.service.helperVersion ?? L10n.tr("older"), BIR.version),
-                           actions: AnyView(Button(L10n.tr("Update Service")) { Task { await model.apply(title: L10n.tr("update the background service")) } }.buttonStyle(.borderedProminent)))
-                }
-                PendingBanner()
-
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 16) {
+                PageHeader(title: L10n.tr("Home"), subtitle: L10n.tr("Is your traffic going where you want it?"))
+                statusCard
+                quickCheck
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 3), spacing: 16) {
                     localTile
-                    publicTile
+                    Button { showIdentity = true } label: { publicTile }
+                        .buttonStyle(.plain)
+                        .help(L10n.tr("Show IPv6, location and time zone"))
+                        .popover(isPresented: $showIdentity, arrowEdge: .bottom) {
+                            PublicIdentityCard().frame(width: 560).padding(8)
+                        }
                     egressTile
-                    rulesTile
                 }
-
-                PublicIdentityCard()
-                HStack(alignment: .top, spacing: 16) {
-                    publicByPath
-                    managedRoutes
-                }
-                interfacesCard
+                publicByPath
             }
             .padding(24)
+        }
+    }
+
+    // MARK: - Status
+
+    private var statusCard: some View {
+        let items = model.attentionItems
+        return Card {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: items.isEmpty ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(items.isEmpty ? Color.green : Color.orange)
+                    .frame(width: 52, height: 52)
+                    .background(RoundedRectangle(cornerRadius: 12).fill((items.isEmpty ? Color.green : Color.orange).opacity(0.12)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(items.isEmpty ? L10n.tr("All good") : (items.count == 1 ? L10n.tr("1 thing needs attention") : L10n.tr("%lld things need attention", items.count)))
+                        .font(.title2.weight(.semibold))
+                    Text(summaryLine).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            statusChips
+            ForEach(items) { item in
+                Divider()
+                attentionRow(item)
+            }
+        }
+    }
+
+    private var summaryLine: String {
+        let active = (model.net.helperStatus?.rules ?? []).filter { $0.state == .applied }.count
+        let via = model.net.internetRoute?.interface.map { model.displayName($0) } ?? L10n.tr("no connection")
+        return L10n.tr("%@ active · Internet goes through %@", L10n.pluralRule(active), via)
+    }
+
+    private var statusChips: some View {
+        let serviceOn = model.backgroundServiceRunning
+        let ks = model.net.helperStatus?.killSwitch?.active == true
+        return HStack(spacing: 8) {
+            Button { model.selection = .service } label: {
+                Pill(text: serviceOn ? L10n.tr("Background service on") : L10n.tr("Background service off"),
+                     color: serviceOn ? .green : .secondary, symbol: "clock.arrow.circlepath")
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("Keeps your rules in place after restarts and network changes"))
+            Button { model.selection = .killSwitch } label: {
+                Pill(text: ks ? L10n.tr("Kill switch armed") : L10n.tr("Kill switch off"), color: ks ? .green : .secondary, symbol: "hand.raised")
+            }
+            .buttonStyle(.plain)
+            vpnChip
+        }
+    }
+
+    @ViewBuilder
+    private var vpnChip: some View {
+        if let tunnel = model.vpnEgress {
+            Pill(text: L10n.tr("VPN connected (%@)", model.displayName(tunnel.name)), color: .blue, symbol: "lock.shield")
+        } else {
+            Pill(text: L10n.tr("No VPN"), color: .secondary, symbol: "lock.open")
+        }
+    }
+
+    private func attentionRow(_ item: AttentionItem) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: item.symbol).foregroundStyle(item.tint).frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).fontWeight(.medium)
+                Text(item.message).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(item.actionTitle) { model.perform(item.action) }
+        }
+    }
+
+    // MARK: - Quick path check
+
+    private var quickCheck: some View {
+        Card(L10n.tr("Where does it go?"), symbol: "magnifyingglass") {
+            HStack {
+                TextField(L10n.tr("Type a website or IP, e.g. example.com"), text: $quickQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(runQuickCheck)
+                Button(L10n.tr("Check"), action: runQuickCheck)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(quickQuery.trimmingCharacters(in: .whitespaces).isEmpty || model.pathChecking)
+                if model.pathChecking { ProgressView().controlSize(.small) }
+            }
+            if let r = model.pathResult, !quickQuery.isEmpty, PathAnalyzer.normalize(quickQuery) == r.query {
+                quickResult(r)
+            }
+        }
+    }
+
+    private func runQuickCheck() {
+        let q = quickQuery.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        Task { await model.checkPath(q) }
+    }
+
+    @ViewBuilder
+    private func quickResult(_ r: PathCheckResult) -> some View {
+        if let e = r.error, r.hops.isEmpty {
+            Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
+        ForEach(r.hops.prefix(3)) { hop in
+            hopRow(hop)
+        }
+        HStack {
+            if r.hops.count > 3 {
+                Text(L10n.tr("and %lld more addresses", r.hops.count - 3)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(L10n.tr("Details")) { model.selection = .pathCheck }.buttonStyle(.link)
+            Button(L10n.tr("Make a Rule…")) { model.selection = .rules; model.newRule(destination: r.query) }.buttonStyle(.link)
+        }
+    }
+
+    private func hopRow(_ hop: PathHop) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: hop.verdict.symbol).foregroundStyle(hop.verdict.color).font(.title3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(hop.headline).fontWeight(.medium)
+                Text("\(hop.ip) · \(hop.interfaceLabel)").font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Spacer()
         }
     }
 
@@ -65,20 +175,10 @@ struct DashboardView: View {
         let route = model.net.internetRoute
         let iface = model.interface(route?.interface)
         let tint: Color = iface?.kind == .tunnel ? .purple : (iface?.kind.isVPN == true ? .blue : .green)
-        return StatTile(title: L10n.tr("Internet Egress"),
+        return StatTile(title: L10n.tr("Internet goes through"),
                         value: route?.interface.map { model.displayName($0) } ?? L10n.tr("No route"),
                         detail: route.map { L10n.tr("%@ via %@ · route %@", $0.interface ?? "?", $0.gateway ?? "—", $0.matchedRouteLabel) } ?? "",
                         symbol: iface?.kind.symbol ?? "arrow.up.right", tint: tint)
-    }
-
-    private var rulesTile: some View {
-        let statuses = model.net.helperStatus?.rules ?? []
-        let active = statuses.filter { $0.state == .applied }.count
-        let problems = statuses.filter { $0.state == .failed || $0.state == .partial || $0.state == .waiting }.count
-        let liveOnly = model.liveButUnmanaged.count
-        return StatTile(title: L10n.tr("Routing Rules"), value: L10n.tr("%lld / %lld managed", active, model.workspace.rules.count) + (liveOnly > 0 ? L10n.tr(" · %lld live", liveOnly) : ""),
-                        detail: L10n.tr("%lld managed routes · %lld need attention · %lld unapplied", model.net.helperStatus?.installedRoutes.count ?? 0, problems, model.pendingChanges.count),
-                        symbol: "arrow.triangle.branch", tint: problems > 0 ? .orange : .indigo)
     }
 
     private var publicByPath: some View {
@@ -112,59 +212,6 @@ struct DashboardView: View {
                     }
                 }
                 if r.id != model.publicIPs.last?.id { Divider() }
-            }
-        }
-    }
-
-    private var managedRoutes: some View {
-        Card(L10n.tr("Managed routes"), symbol: "point.3.filled.connected.trianglepath.dotted") {
-            let routes = model.net.helperStatus?.installedRoutes ?? []
-            if routes.isEmpty {
-                Text(model.workspace.rules.isEmpty ? L10n.tr("No rules yet. Add one in Routing Rules.") : L10n.tr("No routes installed yet."))
-                    .foregroundStyle(.secondary)
-                Button(L10n.tr("New Rule")) { model.selection = .rules; model.newRule() }
-            }
-            ForEach(routes.prefix(12)) { r in
-                HStack {
-                    Image(systemName: "arrow.right.circle.fill").foregroundStyle(.green)
-                    Text(r.destinationLabel).font(.body.monospaced())
-                    if let d = r.sourceDomain { Text(d).font(.caption).foregroundStyle(.secondary) }
-                    Spacer()
-                    Text(r.nextHopLabel).font(.callout.monospaced()).foregroundStyle(.secondary)
-                }
-                .contextMenu { Button(L10n.tr("Check Path")) { model.openPathCheck(r.destination) } }
-            }
-            if routes.count > 12 {
-                Button(L10n.tr("Show all %lld…", routes.count)) { model.selection = .routes }.buttonStyle(.link)
-            }
-        }
-    }
-
-    private var interfacesCard: some View {
-        Card(L10n.tr("Active interfaces"), symbol: "network",
-             trailing: AnyView(Button(L10n.tr("Manage")) { model.selection = .adapters }.buttonStyle(.link))) {
-            let list = model.net.interfaces.filter { $0.isActive && !$0.snapshot.ipv4.isEmpty && !$0.snapshot.isLoopback }
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
-                GridRow {
-                    Text(L10n.tr("Interface")); Text(L10n.tr("Type")); Text("IPv4"); Text(L10n.tr("Router / Peer")); Text(L10n.tr("Down")); Text(L10n.tr("Up"))
-                }
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(list) { i in
-                    GridRow {
-                        HStack(spacing: 6) {
-                            Image(systemName: i.kind.symbol).foregroundStyle(.secondary).frame(width: 18)
-                            Text(model.displayName(i.name)).fontWeight(.medium)
-                            Text(i.name).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            if i.name == model.net.internetRoute?.interface { Pill(text: L10n.tr("Internet"), color: .purple) }
-                            if i.name == model.net.primaryInterface { Pill(text: L10n.tr("Primary"), color: .blue) }
-                        }
-                        Text(i.isFullTunnel ? L10n.tr("Full tunnel") : i.kind.label).foregroundStyle(.secondary)
-                        Text(i.ipv4 ?? "—").font(.body.monospaced()).textSelection(.enabled)
-                        Text(i.router ?? i.snapshot.ipv4.first?.peer ?? "—").font(.body.monospaced())
-                        Text(formatRate(model.rates[i.name]?.rx)).monospacedDigit()
-                        Text(formatRate(model.rates[i.name]?.tx)).monospacedDigit()
-                    }
-                }
             }
         }
     }

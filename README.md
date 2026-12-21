@@ -6,23 +6,34 @@ Built with SwiftUI. Requires macOS 14 or later.
 
 ## Features
 
+The sidebar has six sections. Each one groups related screens as tabs:
+
+* **Home**: overall status, anything that needs attention, and a quick "where does it go?" check.
+* **Rules**: Rules, Profiles, Triggers and Block List.
+* **Protection**: Kill Switch, DNS and Leak Check.
+* **Network**: Connections, Traffic, Speed Test and Network Adapters.
+* **Tools**: Path Check and Routing Table.
+* **Settings**: Background Service, Backup & Restore, Activity Log and About.
+
+Unapplied changes show in one bar at the bottom of the window, with Review, Discard and Apply.
+
 | Screen | What it does |
 |---|---|
-| **Dashboard** | Your public IPv4 and IPv6 with location, ISP, time zone and coordinates. The public IP each path exits with (default path, Wi-Fi, site VPN). Local IP, which interface carries internet traffic, rule health, live traffic per interface |
-| **Routing Rules** | Rules made of IPv4 hosts, CIDR networks or domain names. Each rule sends traffic through an interface's router, directly on an interface, or to a specific gateway. Each is persistent or lasts until reboot. You can also mark a rule to leave its routes in place when it is removed |
+| **Home** | One status line ("All good" or what needs attention, each with a fix button), chips for the background service, kill switch and VPN, and a box to check where a website or IP goes. Local IP, public IP with flag (click it for IPv6, location, ISP, time zone and coordinates), which connection carries internet traffic, and the public IP each path exits with |
+| **Rules** | Start from a template (keep off the VPN, send through the VPN, or custom), list what the rule covers and pick the connection; the name is optional. Rules are made of IPv4 hosts, CIDR networks or domain names. Under Advanced, a rule can send traffic directly on an interface or to a specific gateway, last only until reboot, or leave its routes in place when it is removed |
 | **Kill Switch** | Uses `pf` to block either the services you choose or everything except what you allow, on interfaces you choose (e.g. Wi-Fi). Traffic can then only leave through the VPN tunnel. Includes a Telegram preset you can update from its source, custom lists, and detection of VPN servers (xray, sing-box, OpenVPN, …) |
 | **Block List** | Blocks IPs, networks (IPv4/IPv6) or domains completely, on every interface, the VPN tunnel included. Connections are refused immediately. You can block straight from Connections or Path Check. Enforced with `pf` and kept across reboots |
 | **Routing Table** | The live kernel routing table (IPv4 and IPv6), filters, the owner of each route, a legend for route flags, delete a route, add a one-off route, import static routes created elsewhere as rules |
 | **Path Check** | Enter an IP or domain to see the DNS answers, the route the kernel uses, the interface and gateway, why that route matched, whether the kill switch blocks it, a TCP test and a live traceroute |
 | **Network Adapters** | Addresses, MAC, router, DNS, traffic counters and aliases per interface. Turn an interface up or down, Wi-Fi power, renew DHCP, set the MTU, set DNS servers, flush the DNS cache |
-| **Persistence** | A background service that re-applies everything at boot and on a schedule: it re-resolves domains, follows router changes and repairs missing routes. Startup switches for the service, Open at Login and the menu bar icon |
+| **Background Service** | A background service that re-applies everything at boot and on a schedule: it re-resolves domains, follows router changes and repairs missing routes. Startup switches for the service, Open at Login and the menu bar icon |
 | **Menu bar** | Public IPv4/IPv6 with flag, location and ISP, live download/upload speed, egress interface, profile, kill switch and Apply, without opening the window. The bar can show an icon, the country flag, flag + IP, or live speed. The app keeps running there when its window is closed |
 | **Speed Test** | Download, upload, ping, jitter and latency under load (bufferbloat) against Cloudflare (default) or LibreSpeed servers. Runs on the connection you pick: directly over Wi-Fi/Ethernet past the VPN (default), the system default path (e.g. through the VPN), or another interface. Shows the public IP of the tested path and keeps a history chart. Uses roughly 100–300 MB of data per test, and the app warns you first |
 | **Connections** | Live list of which app talks to which address and through which interface, with a filter for traffic leaving outside the VPN tunnel |
 | **Traffic** | Per-interface throughput charts (15 min to 7 days) and totals: how much goes through the VPN tunnel, Wi-Fi and other links |
 | **Profiles** | Named sets of active rules (e.g. Home, Office, Travel), chosen by hand or automatically by the network you join (recognised by the router, no location permission needed), with an optional kill-switch setting per profile |
-| **Automation** | Triggers that run in the background service when a full-tunnel VPN connects or drops, an interface goes up or down, internet traffic switches interface or you join another network: switch profile, force the kill switch, re-learn VPN servers, notify. Includes an event history |
-| **DNS** | DNS leak test, the resolvers macOS uses and whether they are reached outside the VPN tunnel, and per-domain resolvers (`/etc/resolver`) |
+| **Triggers** | Triggers that run in the background service when a full-tunnel VPN connects or drops, an interface goes up or down, internet traffic switches interface or you join another network: switch profile, force the kill switch, re-learn VPN servers, notify. Includes an event history |
+| **DNS** | Whether DNS goes through the VPN, with a button for the leak check. Under Advanced: saved DNS servers, the resolvers macOS uses and whether they are reached outside the VPN tunnel, and per-domain resolvers (`/etc/resolver`) |
 | **Notifications** | Public IP/country changes, VPN drops and reconnects, kill switch changes, failing rules, network changes and new versions |
 | **Updates** | Checks GitHub Releases once a day (or on demand) and offers the download |
 | **Setup Assistant** | A first-run checklist: install the background service, open at login, menu bar icon, import existing static routes, create the first rule |
@@ -40,7 +51,7 @@ No Terminal needed.
 
 From then on, everything is controlled from the app:
 
-* **At boot:** the background service applies your rules and kill switch, even before you log in and when the app is closed. Switch it under **Persistence › Startup**.
+* **At boot:** the background service applies your rules and kill switch, even before you log in and when the app is closed. Switch it under **Settings › Background Service**.
 * **At login:** turn on **Open BlueIPRouter at login** in the same place. If macOS asks for approval, it opens **System Settings › General › Login Items** for you.
 * **Menu bar:** the icon shows status and quick actions. Closing the window keeps the app running there. You can turn the icon off.
 

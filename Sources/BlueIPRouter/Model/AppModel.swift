@@ -10,7 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .dashboard: return L10n.tr("Dashboard")
+        case .dashboard: return L10n.tr("Home")
         case .connections: return L10n.tr("Connections")
         case .traffic: return L10n.tr("Traffic")
         case .speedTest: return L10n.tr("Speed Test")
@@ -18,13 +18,13 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .blockList: return L10n.tr("Block List")
         case .dns: return L10n.tr("DNS")
         case .leakCheck: return L10n.tr("Leak Check")
-        case .automation: return L10n.tr("Automation")
-        case .rules: return L10n.tr("Routing Rules")
+        case .automation: return L10n.tr("Triggers")
+        case .rules: return L10n.tr("Rules")
         case .killSwitch: return L10n.tr("Kill Switch")
         case .routes: return L10n.tr("Routing Table")
         case .pathCheck: return L10n.tr("Path Check")
         case .adapters: return L10n.tr("Network Adapters")
-        case .service: return L10n.tr("Persistence")
+        case .service: return L10n.tr("Background Service")
         case .backup: return L10n.tr("Backup & Restore")
         case .activity: return L10n.tr("Activity Log")
         case .about: return L10n.tr("About")
@@ -50,6 +50,68 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .backup: return "externaldrive.badge.timemachine"
         case .activity: return "list.bullet.rectangle"
         case .about: return "info.circle"
+        }
+    }
+}
+
+/// The six top-level sidebar entries. Each groups one or more pages (`SidebarItem`), shown as tabs.
+enum SidebarGroup: String, CaseIterable, Identifiable, Hashable {
+    case home, rules, protection, network, tools, settings
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .home: return L10n.tr("Home")
+        case .rules: return L10n.tr("Rules")
+        case .protection: return L10n.tr("Protection")
+        case .network: return L10n.tr("Network")
+        case .tools: return L10n.tr("Tools")
+        case .settings: return L10n.tr("Settings")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .rules: return "arrow.triangle.branch"
+        case .protection: return "lock.shield"
+        case .network: return "network"
+        case .tools: return "wrench.and.screwdriver"
+        case .settings: return "gearshape"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .home: return L10n.tr("Status and quick check")
+        case .rules: return L10n.tr("Where traffic goes")
+        case .protection: return L10n.tr("Kill switch, DNS, leaks")
+        case .network: return L10n.tr("Live traffic and adapters")
+        case .tools: return L10n.tr("Path check, routing table")
+        case .settings: return L10n.tr("Service, backup, log")
+        }
+    }
+    var items: [SidebarItem] {
+        switch self {
+        case .home: return [.dashboard]
+        case .rules: return [.rules, .profiles, .automation, .blockList]
+        case .protection: return [.killSwitch, .dns, .leakCheck]
+        case .network: return [.connections, .traffic, .speedTest, .adapters]
+        case .tools: return [.pathCheck, .routes]
+        case .settings: return [.service, .backup, .activity, .about]
+        }
+    }
+}
+
+extension SidebarItem {
+    var group: SidebarGroup { SidebarGroup.allCases.first { $0.items.contains(self) } ?? .home }
+    /// Short name used on the tab strip inside a group.
+    var tabTitle: String {
+        switch self {
+        case .dashboard: return L10n.tr("Home")
+        case .rules: return L10n.tr("Rules")
+        case .automation: return L10n.tr("Triggers")
+        case .service: return L10n.tr("Background Service")
+        case .routes: return L10n.tr("Routing Table")
+        default: return title
         }
     }
 }
@@ -112,6 +174,8 @@ final class AppModel {
     var busy: String?
     var alert: AlertInfo?
     var selection: SidebarItem? = .dashboard
+    /// Last page opened in each sidebar group, so returning to a group reopens that tab.
+    var lastPage: [SidebarGroup: SidebarItem] = [:]
     var editingRule: RouteRule?
     var pathQuery = ""
     var pathResult: PathCheckResult?
@@ -563,7 +627,7 @@ final class AppModel {
                 autoBackup("Applied")
                 if let failing = net.helperStatus?.rules.filter({ $0.state == .failed || $0.state == .partial }), !failing.isEmpty {
                     let names = failing.compactMap { st in workspace.rules.first { $0.id == st.ruleID }?.name }
-                    showError(L10n.tr("Some rules were not fully applied"), names.joined(separator: ", ") + "\n" + L10n.tr("Open Routing Rules for details."))
+                    showError(L10n.tr("Some rules were not fully applied"), names.joined(separator: ", ") + "\n" + L10n.tr("Open Rules for details."))
                 }
             }
         } catch {

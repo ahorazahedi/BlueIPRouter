@@ -14,50 +14,86 @@ struct KillSwitchView: View {
         @Bindable var model = model
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: L10n.tr("Kill Switch"), subtitle: L10n.tr("Stop traffic from leaking out of Wi-Fi or other networks when your full-tunnel VPN disconnects")) {
-                    Button { showRules = true } label: { Label(L10n.tr("Preview pf Rules"), systemImage: "doc.plaintext") }
-                }
-                PendingBanner()
+                PageHeader(title: L10n.tr("Kill Switch"), subtitle: L10n.tr("If your VPN drops, stop traffic from going out unprotected"))
                 statusCard
 
-                Card(L10n.tr("Mode"), symbol: "slider.horizontal.below.square.filled.and.square") {
-                    Picker("", selection: $model.workspace.killSwitch.mode) {
-                        Text(L10n.tr("Block selected services")).tag(KillSwitchConfig.Mode.destinations)
-                        Text(L10n.tr("Block everything except allowed")).tag(KillSwitchConfig.Mode.fullSystem)
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                    Text(ks.mode == .destinations
-                         ? L10n.tr("Only the services listed below are blocked on the guarded interfaces. While the VPN tunnel is up their traffic goes through it and works; when the tunnel drops, they cannot fall back to Wi-Fi or the VPN.")
-                         : L10n.tr("Everything on the guarded interfaces is blocked except your local network, the VPN server, your routing-rule destinations and DNS. Nothing can leak while the VPN is down — including normal browsing."))
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-
-                Card(L10n.tr("Guarded interfaces"), symbol: "network.badge.shield.half.filled") {
-                    Text(L10n.tr("Traffic leaving through these interfaces is filtered. Never guard the tunnel itself (utun)."))
-                        .font(.callout).foregroundStyle(.secondary)
-                    ForEach(guardCandidates) { i in
-                        Toggle(isOn: Binding(get: { ks.interfaces.contains(i.name) }, set: { on in
-                            var list = model.workspace.killSwitch.interfaces.filter { $0 != i.name }
-                            if on { list.append(i.name) }
-                            model.workspace.killSwitch.interfaces = list.sorted()
-                        })) {
-                            HStack {
-                                Image(systemName: i.kind.symbol).frame(width: 20)
-                                Text("\(model.displayName(i.name)) (\(i.name))")
-                                if let ip = i.ipv4 { Text(ip).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                                if !i.isActive { Pill(text: L10n.tr("Inactive"), color: .secondary) }
-                            }
-                        }
-                    }
-                }
-
+                modeChooser
                 if ks.mode == .destinations { blockListsCard } else { allowCard }
+                advancedCard
             }
             .padding(24)
         }
         .sheet(item: $editingList) { list in BlockListEditor(list: list).environment(model) }
         .sheet(isPresented: $showRules) { rulesPreview }
         .onAppear { allowText = ks.allow.joined(separator: "\n") }
+    }
+
+    @State private var showAdvanced = false
+
+    private var modeChooser: some View {
+        HStack(alignment: .top, spacing: 16) {
+            modeOption(.destinations, symbol: "nosign", title: L10n.tr("Block only selected services"),
+                       detail: L10n.tr("Only the apps and sites you list are blocked when the VPN drops. Everything else keeps working."))
+            modeOption(.fullSystem, symbol: "lock.fill", title: L10n.tr("Block everything if the VPN drops"),
+                       detail: L10n.tr("Nothing leaves this Mac without the VPN, except your local network, the VPN server and your rules."))
+        }
+    }
+
+    private func modeOption(_ m: KillSwitchConfig.Mode, symbol: String, title: String, detail: String) -> some View {
+        let selected = ks.mode == m
+        return Button { model.workspace.killSwitch.mode = m } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol).font(.title2).foregroundStyle(selected ? Color.accentColor : .secondary).frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08)))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var advancedCard: some View {
+        Card {
+            DisclosureGroup(L10n.tr("Advanced"), isExpanded: $showAdvanced) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L10n.tr("Guarded interfaces")).font(.headline)
+                    Text(L10n.tr("Traffic leaving through these interfaces is filtered. Never guard the tunnel itself (utun)."))
+                        .font(.callout).foregroundStyle(.secondary)
+                    guardToggles
+                    Divider()
+                    Text(L10n.tr("Uses macOS's built-in pf firewall in its own anchor (%@); /etc/pf.conf is not modified.", BIR.pfAnchor))
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button { showRules = true } label: { Label(L10n.tr("Preview pf Rules"), systemImage: "doc.plaintext") }
+                }
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var guardToggles: some View {
+        ForEach(guardCandidates) { i in
+            Toggle(isOn: Binding(get: { ks.interfaces.contains(i.name) }, set: { on in
+                var list = model.workspace.killSwitch.interfaces.filter { $0 != i.name }
+                if on { list.append(i.name) }
+                model.workspace.killSwitch.interfaces = list.sorted()
+            })) {
+                HStack {
+                    Image(systemName: i.kind.symbol).frame(width: 20)
+                    Text("\(model.displayName(i.name)) (\(i.name))")
+                    if let ip = i.ipv4 { Text(ip).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                    if !i.isActive { Pill(text: L10n.tr("Inactive"), color: .secondary) }
+                }
+            }
+        }
     }
 
     private var guardCandidates: [InterfaceInfo] {
@@ -86,12 +122,8 @@ struct KillSwitchView: View {
                              : L10n.tr("No tunnel is up: protected traffic is being blocked on %@ right now.", live!.interfaces.joined(separator: ", ")))
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(L10n.tr("Uses macOS's built-in pf firewall in its own anchor (%@); /etc/pf.conf is not modified.", BIR.pfAnchor))
+                        Text(L10n.tr("Turn it on, choose what to block, then apply."))
                             .foregroundStyle(.secondary)
-                    }
-                    if !model.net.service.daemonInstalled, ks.enabled {
-                        Label(L10n.tr("Turn on Persistence so the kill switch comes back after a reboot."), systemImage: "exclamationmark.triangle")
-                            .font(.callout).foregroundStyle(.orange)
                     }
                     ForEach(live?.errors ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red) }
                 }
@@ -145,7 +177,7 @@ struct KillSwitchView: View {
                             .buttonStyle(.borderless)
                     }
                 }
-                Divider()
+                if list.id != ks.blockLists.last?.id { Divider() }
             }
             if !ks.blockLists.contains(where: { $0.id == BlockList.telegramID }) {
                 Button(L10n.tr("Add Telegram Preset")) { model.workspace.killSwitch.blockLists.insert(BlockList.telegram, at: 0) }

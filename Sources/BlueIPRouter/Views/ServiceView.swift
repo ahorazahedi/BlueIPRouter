@@ -9,7 +9,7 @@ struct ServiceView: View {
         let s = model.net.service
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeader(title: L10n.tr("Persistence"), subtitle: L10n.tr("Keep routes in place across reboots, reconnects and IP changes"))
+                PageHeader(title: L10n.tr("Background Service"), subtitle: L10n.tr("Keep routes in place across reboots, reconnects and IP changes"))
 
                 HStack(alignment: .top, spacing: 16) {
                     Card(L10n.tr("Background route service"), symbol: "clock.arrow.circlepath") {
@@ -41,7 +41,7 @@ struct ServiceView: View {
                             Button(L10n.tr("Run Now")) { Task { await model.runServiceNow() } }
                         }
                     }
-                    Card(L10n.tr("How persistence works"), symbol: "info.circle") {
+                    Card(L10n.tr("How the background service works"), symbol: "info.circle") {
                         Label(L10n.tr("Persistent rules live in %@ and come back after a reboot.", BIR.persistentRules), systemImage: "lock.doc")
                         Label(L10n.tr("“Until reboot” rules live in %@, which macOS clears at boot.", BIR.runDir), systemImage: "timer")
                         Label(L10n.tr("Routes added from the Routing Table screen are one-off and are never restored."), systemImage: "bolt")
@@ -52,7 +52,7 @@ struct ServiceView: View {
 
                 StartupCard()
 
-                Card(L10n.tr("Rule persistence"), symbol: "list.bullet") {
+                Card(L10n.tr("Keep rules after restart"), symbol: "list.bullet") {
                     if model.workspace.rules.isEmpty { Text(L10n.tr("No rules")).foregroundStyle(.secondary) }
                     ForEach(model.workspace.rules) { rule in
                         HStack {
@@ -66,7 +66,6 @@ struct ServiceView: View {
                             .pickerStyle(.segmented).frame(width: 220).labelsHidden()
                         }
                     }
-                    PendingBanner()
                 }
 
                 Card(L10n.tr("Helper log"), symbol: "doc.text",

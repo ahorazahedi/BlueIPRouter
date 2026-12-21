@@ -81,6 +81,7 @@ struct ConnectionsView: View {
                 .width(min: 150, ideal: 200)
                 TableColumn(L10n.tr("Local")) { c in Text("\(c.localIP):\(c.localPort)").font(.caption.monospaced()).foregroundStyle(.secondary) }
             }
+            .cardTable()
             .contextMenu(forSelectionType: LiveConnection.ID.self) { ids in
                 if let id = ids.first, let c = connections.first(where: { $0.id == id }) {
                     Button(L10n.tr("Check Path to %@", c.remoteIP)) { model.openPathCheck(c.remoteIP) }

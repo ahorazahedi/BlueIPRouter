@@ -19,7 +19,7 @@ struct RulesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PageHeader(title: L10n.tr("Routing Rules"), subtitle: L10n.tr("Send IPs, networks or domains out of the interface you choose")) {
+            PageHeader(title: L10n.tr("Rules"), subtitle: L10n.tr("Choose which websites and IPs use Wi-Fi, the VPN or another connection")) {
                 HStack {
                     Button { model.showImport = true } label: { Label(L10n.tr("Import Static Routes"), systemImage: "square.and.arrow.down") }
                         .help(L10n.tr("Turn routes added by hand or by scripts into managed rules"))
@@ -27,20 +27,14 @@ struct RulesView: View {
                         .buttonStyle(.borderedProminent)
                 }
             }
-            PendingBanner()
-            if !model.net.service.daemonInstalled, model.workspace.rules.contains(where: \.persistent) {
-                Banner(symbol: "exclamationmark.triangle", tint: .yellow, title: L10n.tr("Persistent rules need the background service"),
-                       message: L10n.tr("Without it, routes are not restored after a reboot or network change."),
-                       actions: AnyView(Button(L10n.tr("Turn On")) { Task { await model.setService(enabled: true) } }))
-            }
 
             if model.workspace.rules.isEmpty {
                 ContentUnavailableView {
-                    Label(L10n.tr("No routing rules"), systemImage: "arrow.triangle.branch")
+                    Label(L10n.tr("No rules yet"), systemImage: "arrow.triangle.branch")
                 } description: {
-                    Text(L10n.tr("Create a rule to send a domain or IP directly over Wi-Fi, through a VPN, or via a specific gateway."))
+                    Text(L10n.tr("A rule sends a website or IP over Wi-Fi, through the VPN, or through another connection."))
                 } actions: {
-                    Button(L10n.tr("New Rule")) { model.newRule() }.buttonStyle(.borderedProminent)
+                    Button(L10n.tr("Add Your First Rule")) { model.newRule() }.buttonStyle(.borderedProminent)
                     Button(L10n.tr("Import Existing Static Routes…")) { model.showImport = true }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -70,24 +64,24 @@ struct RulesView: View {
                     if !rule.notes.isEmpty { Text(rule.notes).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
-            .width(min: 140, ideal: 200)
+            .width(min: 120, ideal: 180)
             TableColumn(L10n.tr("Destinations")) { rule in
                 Text(rule.destinations.joined(separator: ", ")).font(.callout.monospaced()).lineLimit(2)
                     .help(rule.destinations.joined(separator: "\n"))
             }
-            .width(min: 160, ideal: 260)
-            TableColumn(L10n.tr("Route via")) { rule in
+            .width(min: 140, ideal: 220)
+            TableColumn(L10n.tr("Goes through")) { rule in
                 Text(model.describe(rule.via)).lineLimit(1)
             }
-            .width(min: 160, ideal: 230)
-            TableColumn(L10n.tr("Persistence")) { rule in
+            .width(min: 140, ideal: 210)
+            TableColumn(L10n.tr("After restart")) { rule in
                 Toggle(isOn: Binding(get: { rule.persistent }, set: { model.setPersistent(rule.id, $0) })) {
-                    Text(rule.persistent ? L10n.tr("Persistent") : L10n.tr("Until reboot"))
+                    Text(rule.persistent ? L10n.tr("Kept") : L10n.tr("Not kept"))
                 }
                 .toggleStyle(.checkbox)
                 .help(rule.persistent ? L10n.tr("Restored at boot by the background service") : L10n.tr("Removed at the next reboot"))
             }
-            .width(min: 110, ideal: 120)
+            .width(min: 90, ideal: 100)
             TableColumn(L10n.tr("Status")) { rule in
                 let st = model.status(for: rule)
                 let live = model.net.liveRoutes[rule.id]
@@ -96,14 +90,15 @@ struct RulesView: View {
                           ? L10n.tr("All %lld routes of this rule already exist on this Mac, but BlueIPRouter does not manage them yet. Apply to take them over and keep them after reboot.", live!.expected)
                           : (st?.messages ?? []).joined(separator: "\n"))
             }
-            .width(min: 110, ideal: 130)
-            TableColumn(L10n.tr("Resolved / Routes")) { rule in
+            .width(min: 90, ideal: 110)
+            TableColumn(L10n.tr("Addresses")) { rule in
                 let st = model.status(for: rule)
                 Text(resolvedSummary(st)).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
                     .help(((st?.routes ?? []) + (st?.messages ?? [])).joined(separator: "\n"))
             }
-            .width(min: 140, ideal: 220)
+            .width(min: 100, ideal: 180)
         }
+        .cardTable()
         .contextMenu(forSelectionType: UUID.self) { ids in
             if ids.count == 1, let id = ids.first, let rule = model.workspace.rules.first(where: { $0.id == id }) {
                 Button(L10n.tr("Edit…")) { model.editingRule = rule }
@@ -158,6 +153,7 @@ struct RuleEditor: View {
 
     private var draft: RouteRule {
         var r = rule
+        if r.name.trimmingCharacters(in: .whitespaces).isEmpty { r.name = autoName }
         r.destinations = destinationsText.split(whereSeparator: { $0 == "\n" || $0 == "," || $0 == " " })
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         switch mode {
@@ -177,70 +173,37 @@ struct RuleEditor: View {
         return list
     }
 
+    private enum Template { case offVPN, viaVPN, custom }
+    @State private var template: Template?
+    @State private var showAdvanced = false
+
+    /// The VPN interface a "through the VPN" rule should use, if one is connected.
+    private var vpnInterface: InterfaceInfo? {
+        model.fullTunnel ?? model.net.interfaces.first { $0.kind.isVPN && $0.isActive }
+    }
+
+    /// Existing settings that only the Advanced section shows. Open it so an edit never hides them.
+    private var hasAdvancedSettings: Bool {
+        mode != 0 || !rule.notes.isEmpty || rule.keepRoutesOnRemove == true || !rule.persistent || !rule.enabled
+    }
+
+    private var autoName: String {
+        let first = destinationsText.split(whereSeparator: { $0 == "\n" || $0 == "," || $0 == " " }).first.map(String.init) ?? ""
+        let target = mode == 2 ? gateway : model.displayName(interfaceName)
+        guard !first.isEmpty else { return "" }
+        return L10n.tr("%@ via %@", first, target)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "arrow.triangle.branch").font(.title2).foregroundStyle(.tint)
-                Text(isNew ? L10n.tr("New Routing Rule") : L10n.tr("Edit Routing Rule")).font(.title2.weight(.semibold))
-                Spacer()
-            }
-            .padding(20)
+            editorHeader
             Divider()
             Form {
-                Section(L10n.tr("General")) {
-                    TextField(L10n.tr("Name"), text: $rule.name, prompt: Text(L10n.tr("e.g. Office servers direct")))
-                    Toggle(L10n.tr("Enabled"), isOn: $rule.enabled)
-                    Picker(L10n.tr("Persistence"), selection: $rule.persistent) {
-                        Text(L10n.tr("Persistent — restored after reboot")).tag(true)
-                        Text(L10n.tr("Until reboot")).tag(false)
-                    }
-                    TextField(L10n.tr("Notes"), text: $rule.notes, prompt: Text(L10n.tr("Optional")))
-                    Toggle(L10n.tr("Leave routes in place when this rule is removed"),
-                           isOn: Binding(get: { rule.keepRoutesOnRemove ?? false }, set: { rule.keepRoutesOnRemove = $0 ? true : nil }))
-                        .help(L10n.tr("Use for routes another app also needs, like a VPN server's own route."))
-                }
-                Section {
-                    TextEditor(text: $destinationsText)
-                        .font(.body.monospaced())
-                        .frame(minHeight: 90)
-                    destinationChips
-                } header: {
-                    Text(L10n.tr("Destinations"))
-                } footer: {
-                    Text(L10n.tr("One per line: an IPv4 address (203.0.113.10), a network (10.20.0.0/16) or a domain (example.com). Domains are resolved to their IPv4 addresses and re-checked by the background service."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Section(L10n.tr("Send traffic via")) {
-                    Picker(L10n.tr("Mode"), selection: $mode) {
-                        Text(L10n.tr("Interface's router")).tag(0)
-                        Text(L10n.tr("Directly on interface")).tag(1)
-                        Text(L10n.tr("Specific gateway")).tag(2)
-                    }
-                    .pickerStyle(.segmented)
-                    if mode < 2 {
-                        Picker(L10n.tr("Interface"), selection: $interfaceName) {
-                            ForEach(interfaceChoices) { i in
-                                Text("\(model.displayName(i.name)) — \(i.name)\(i.ipv4.map { " · \($0)" } ?? "")\(i.isActive ? "" : L10n.tr(" (inactive)"))")
-                                    .tag(i.name)
-                            }
-                        }
-                        Text(modeHelp).font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        TextField(L10n.tr("Gateway IP"), text: $gateway, prompt: Text("192.168.1.1"))
-                            .font(.body.monospaced())
-                    }
-                }
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(previewCommands, id: \.self) { Text($0).font(.caption.monospaced()).textSelection(.enabled) }
-                    }
-                    Button { Task { await resolvePreview() } } label: {
-                        if resolving { ProgressView().controlSize(.small) } else { Label(L10n.tr("Resolve domains now"), systemImage: "magnifyingglass") }
-                    }
-                    .disabled(!draft.parsedDestinations.contains { if case .domain = $0 { return true }; return false })
-                } header: {
-                    Text(L10n.tr("What will run"))
-                }
+                if isNew { templateSection }
+                destinationsSection
+                routeSection
+                nameSection
+                advancedSection
                 if !draft.validationErrors.isEmpty {
                     Section {
                         ForEach(draft.validationErrors, id: \.self) { Label($0, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
@@ -249,26 +212,169 @@ struct RuleEditor: View {
             }
             .formStyle(.grouped)
             Divider()
-            HStack {
-                if !isNew {
-                    Button(L10n.tr("Delete"), role: .destructive) { model.deleteRules([rule.id]); dismiss() }
-                }
-                Spacer()
-                Button(L10n.tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(L10n.tr("Save")) { model.upsert(draft); dismiss() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!draft.validationErrors.isEmpty)
-                Button(L10n.tr("Save & Apply")) {
-                    model.upsert(draft)
-                    dismiss()
-                    Task { await model.apply() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!draft.validationErrors.isEmpty)
-            }
-            .padding(16)
+            editorFooter
         }
         .frame(width: 640, height: 760)
+        .onAppear { if hasAdvancedSettings { showAdvanced = true } }
+    }
+
+    private var editorHeader: some View {
+        HStack {
+            Image(systemName: "arrow.triangle.branch").font(.title2).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isNew ? L10n.tr("New Rule") : L10n.tr("Edit Rule")).font(.title2.weight(.semibold))
+                Text(L10n.tr("Choose what the rule covers and where its traffic should go.")).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(20)
+    }
+
+    private var templateSection: some View {
+        Section(L10n.tr("Start from")) {
+            HStack(spacing: 10) {
+                templateButton(.offVPN, symbol: "wifi", title: L10n.tr("Keep off the VPN"),
+                               detail: L10n.tr("Go straight over Wi-Fi or Ethernet"))
+                templateButton(.viaVPN, symbol: "lock.shield", title: L10n.tr("Send through the VPN"),
+                               detail: vpnInterface == nil ? L10n.tr("Connect your VPN first") : L10n.tr("Always use %@", model.displayName(vpnInterface!.name)))
+                    .disabled(vpnInterface == nil)
+                templateButton(.custom, symbol: "slider.horizontal.3", title: L10n.tr("Custom"),
+                               detail: L10n.tr("Pick any connection"))
+            }
+        }
+    }
+
+    private func templateButton(_ t: Template, symbol: String, title: String, detail: String) -> some View {
+        let selected = template == t
+        return Button { choose(t) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(.tint)
+                Text(title).fontWeight(.semibold)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(selected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.1)))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func choose(_ t: Template) {
+        template = t
+        switch t {
+        case .offVPN:
+            mode = 0
+            if let lan = model.localInterface?.name { interfaceName = lan }
+        case .viaVPN:
+            mode = 0
+            if let vpn = vpnInterface?.name { interfaceName = vpn }
+        case .custom:
+            break
+        }
+    }
+
+    private var destinationsSection: some View {
+        Section {
+            TextEditor(text: $destinationsText)
+                .font(.body.monospaced())
+                .frame(minHeight: 80)
+            destinationChips
+        } header: {
+            Text(L10n.tr("1. What should this rule cover?"))
+        } footer: {
+            Text(L10n.tr("Websites (example.com), IP addresses (203.0.113.10) or networks (10.20.0.0/16), one per line. Website addresses are looked up again automatically when they change."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var routeSection: some View {
+        Section(L10n.tr("2. Where should it go?")) {
+            if mode == 2 {
+                Text(L10n.tr("Through gateway %@ (change it under Advanced).", gateway.isEmpty ? "—" : gateway))
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker(L10n.tr("Send through"), selection: $interfaceName) {
+                    ForEach(interfaceChoices) { i in
+                        Text(choiceLabel(i)).tag(i.name)
+                    }
+                }
+                Text(modeHelp).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func choiceLabel(_ i: InterfaceInfo) -> String {
+        var s = "\(model.displayName(i.name)) (\(i.name))"
+        if let ip = i.ipv4 { s += " · \(ip)" }
+        if !i.isActive { s += L10n.tr(" (inactive)") }
+        return s
+    }
+
+    private var nameSection: some View {
+        Section(L10n.tr("3. Name (optional)")) {
+            TextField(L10n.tr("Name"), text: $rule.name, prompt: Text(autoName.isEmpty ? L10n.tr("e.g. Office servers direct") : autoName))
+        }
+    }
+
+    private var advancedSection: some View {
+        Section {
+            DisclosureGroup(L10n.tr("Advanced"), isExpanded: $showAdvanced) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle(L10n.tr("Rule is on"), isOn: $rule.enabled)
+                    Toggle(L10n.tr("Keep after restart"), isOn: $rule.persistent)
+                    Toggle(L10n.tr("Leave routes in place when this rule is removed"),
+                           isOn: Binding(get: { rule.keepRoutesOnRemove ?? false }, set: { rule.keepRoutesOnRemove = $0 ? true : nil }))
+                        .help(L10n.tr("Use for routes another app also needs, like a VPN server's own route."))
+                    TextField(L10n.tr("Notes"), text: $rule.notes, prompt: Text(L10n.tr("Optional")))
+                    Picker(L10n.tr("How to send"), selection: $mode) {
+                        Text(L10n.tr("Through the connection's router (recommended)")).tag(0)
+                        Text(L10n.tr("Straight out of the connection (VPN, PPP)")).tag(1)
+                        Text(L10n.tr("Through a gateway IP you enter")).tag(2)
+                    }
+                    if mode == 2 {
+                        TextField(L10n.tr("Gateway IP"), text: $gateway, prompt: Text("192.168.1.1"))
+                            .font(.body.monospaced())
+                    }
+                    previewBlock
+                }
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    private var previewBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.tr("What will run")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(previewCommands, id: \.self) { Text($0).font(.caption.monospaced()).textSelection(.enabled) }
+            Button { Task { await resolvePreview() } } label: {
+                if resolving { ProgressView().controlSize(.small) } else { Label(L10n.tr("Resolve domains now"), systemImage: "magnifyingglass") }
+            }
+            .disabled(!draft.parsedDestinations.contains { if case .domain = $0 { return true }; return false })
+        }
+    }
+
+    private var editorFooter: some View {
+        HStack {
+            if !isNew {
+                Button(L10n.tr("Delete"), role: .destructive) { model.deleteRules([rule.id]); dismiss() }
+            }
+            Spacer()
+            Button(L10n.tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.tr("Save")) { model.upsert(draft); dismiss() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!draft.validationErrors.isEmpty)
+            Button(L10n.tr("Save & Apply")) {
+                model.upsert(draft)
+                dismiss()
+                Task { await model.apply() }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!draft.validationErrors.isEmpty)
+        }
+        .padding(16)
     }
 
     private var modeHelp: String {
