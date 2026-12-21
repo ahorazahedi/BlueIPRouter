@@ -72,7 +72,7 @@ enum LeakProbes {
                                 return
                             }
                             guard let data, let parsed = parseSTUNBindingResponse(data, magicCookie: magicCookie) else {
-                                finish(STUNResult(server: serverLabel, error: "Invalid STUN response"))
+                                finish(STUNResult(server: serverLabel, error: L10n.tr("Invalid STUN response")))
                                 return
                             }
                             finish(STUNResult(server: serverLabel, mappedIP: parsed.ip, mappedPort: parsed.port, latencyMs: ms))
@@ -86,7 +86,7 @@ enum LeakProbes {
             }
             conn.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
-                finish(STUNResult(server: serverLabel, error: "STUN request timed out (UDP may be blocked)"))
+                finish(STUNResult(server: serverLabel, error: L10n.tr("STUN request timed out (UDP may be blocked)")))
             }
         }
     }
@@ -227,8 +227,8 @@ struct LeakCheckView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 PageHeader(
-                    title: "Leak Check & Lookup",
-                    subtitle: "Test IPv4/IPv6, STUN (WebRTC UDP), and DNS leaks, plus WHOIS / ASN lookup"
+                    title: L10n.tr("Leak Check & Lookup"),
+                    subtitle: L10n.tr("Test IPv4/IPv6, STUN (WebRTC UDP), and DNS leaks, plus WHOIS / ASN lookup")
                 ) {
                     Button {
                         Task { await runFullCheck() }
@@ -236,7 +236,7 @@ struct LeakCheckView: View {
                         if running {
                             ProgressView().controlSize(.small)
                         } else {
-                            Label("Run Full Check", systemImage: "play.fill")
+                            Label(L10n.tr("Run Full Check"), systemImage: "play.fill")
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -307,11 +307,11 @@ struct LeakCheckView: View {
                 .font(.title3)
                 .foregroundStyle(issues.isEmpty ? .green : .orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(issues.isEmpty ? "No leaks detected" : "Potential leak detected: \(issues.joined(separator: ", "))")
+                Text(issues.isEmpty ? L10n.tr("No leaks detected") : L10n.tr("Potential leak detected: %@", issues.joined(separator: ", ")))
                     .font(.headline)
                 Text(issues.isEmpty
-                     ? "Your default IPv4, STUN UDP, and DNS lookups all appear consistent."
-                     : "Review the highlighted cards below to see which path bypassed your VPN tunnel.")
+                     ? L10n.tr("Your default IPv4, STUN UDP, and DNS lookups all appear consistent.")
+                     : L10n.tr("Review the highlighted cards below to see which path bypassed your VPN tunnel."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -325,32 +325,32 @@ struct LeakCheckView: View {
     // MARK: - 1. IPv4 & IPv6 Leak Card
 
     private var ipLeakCard: some View {
-        Card("IPv4 & IPv6 Identity", symbol: "globe",
+        Card(L10n.tr("IPv4 & IPv6 Identity"), symbol: "globe",
              trailing: AnyView(
                 hasIPv6Leak
-                ? AnyView(Pill(text: "IPv6 Leak", color: .red, symbol: "exclamationmark.octagon"))
-                : AnyView(defaultIP != nil ? Pill(text: "Checked", color: .green) : Pill(text: "Not run", color: .secondary))
+                ? AnyView(Pill(text: L10n.tr("IPv6 Leak"), color: .red, symbol: "exclamationmark.octagon"))
+                : AnyView(defaultIP != nil ? Pill(text: L10n.tr("Checked"), color: .green) : Pill(text: L10n.tr("Not run"), color: .secondary))
              )) {
             if let def = defaultIP {
                 if let v4 = def.v4 {
-                    KeyValueRow(key: "Public IPv4", value: "\(v4.flag ?? "") \(v4.ip) · \(v4.location) \(v4.org ?? "")", mono: false)
+                    KeyValueRow(key: L10n.tr("Public IPv4"), value: "\(v4.flag ?? "") \(v4.ip) · \(v4.location) \(v4.org ?? "")", mono: false)
                 } else if let e = def.v4Error {
-                    KeyValueRow(key: "Public IPv4", value: e, mono: false)
+                    KeyValueRow(key: L10n.tr("Public IPv4"), value: e, mono: false)
                 }
                 if let ptr = defaultPTR {
-                    KeyValueRow(key: "Reverse DNS (PTR)", value: ptr, mono: true)
+                    KeyValueRow(key: L10n.tr("Reverse DNS (PTR)"), value: ptr, mono: true)
                 }
                 if let v6 = def.v6 {
-                    KeyValueRow(key: "Public IPv6", value: "\(v6.flag ?? "") \(v6.ip) · \(v6.location) \(v6.org ?? "")", mono: false)
+                    KeyValueRow(key: L10n.tr("Public IPv6"), value: "\(v6.flag ?? "") \(v6.ip) · \(v6.location) \(v6.org ?? "")", mono: false)
                 } else {
-                    KeyValueRow(key: "Public IPv6", value: "Not reachable (no IPv6 leak)", mono: false)
+                    KeyValueRow(key: L10n.tr("Public IPv6"), value: L10n.tr("Not reachable (no IPv6 leak)"), mono: false)
                 }
                 if let direct = directIP, let d4 = direct.v4 {
                     Divider()
-                    KeyValueRow(key: "Direct \(direct.title)", value: "\(d4.flag ?? "") \(d4.ip) · \(d4.location) \(d4.org ?? "")", mono: false)
+                    KeyValueRow(key: L10n.tr("Direct %@", direct.title), value: "\(d4.flag ?? "") \(d4.ip) · \(d4.location) \(d4.org ?? "")", mono: false)
                 }
             } else {
-                Text("Click Run Full Check to inspect your public IPv4, IPv6, Reverse DNS (PTR), and compare against your direct physical interface.")
+                Text(L10n.tr("Click Run Full Check to inspect your public IPv4, IPv6, Reverse DNS (PTR), and compare against your direct physical interface."))
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -359,23 +359,23 @@ struct LeakCheckView: View {
     // MARK: - 2. STUN (WebRTC UDP) Leak Card
 
     private var stunCard: some View {
-        Card("WebRTC / STUN UDP Leak Test", symbol: "bolt.horizontal.circle",
+        Card(L10n.tr("WebRTC / STUN UDP Leak Test"), symbol: "bolt.horizontal.circle",
              trailing: AnyView(
                 stunResult == nil
-                ? Pill(text: "Not run", color: .secondary)
+                ? Pill(text: L10n.tr("Not run"), color: .secondary)
                 : (hasSTUNLeak
-                   ? Pill(text: "UDP Mismatch", color: .orange, symbol: "exclamationmark.triangle")
-                   : Pill(text: stunResult?.mappedIP != nil ? "Matches VPN" : "Blocked", color: .green))
+                   ? Pill(text: L10n.tr("UDP Mismatch"), color: .orange, symbol: "exclamationmark.triangle")
+                   : Pill(text: stunResult?.mappedIP != nil ? L10n.tr("Matches VPN") : L10n.tr("Blocked"), color: .green))
              )) {
-            Text("Sends a native RFC 5389 STUN Binding Request over UDP (the same mechanism WebRTC uses) to verify whether UDP traffic leaks your real IP outside the VPN.")
+            Text(L10n.tr("Sends a native RFC 5389 STUN Binding Request over UDP (the same mechanism WebRTC uses) to verify whether UDP traffic leaks your real IP outside the VPN."))
                 .font(.callout).foregroundStyle(.secondary)
 
             if let stun = stunResult {
-                KeyValueRow(key: "STUN server", value: stun.server, mono: true)
+                KeyValueRow(key: L10n.tr("STUN server"), value: stun.server, mono: true)
                 if let ip = stun.mappedIP {
                     let portStr = stun.mappedPort.map { ":\($0)" } ?? ""
                     let msStr = stun.latencyMs.map { String(format: " (%.0f ms)", $0) } ?? ""
-                    KeyValueRow(key: "Mapped UDP IP", value: "\(ip)\(portStr)\(msStr)", mono: true)
+                    KeyValueRow(key: L10n.tr("Mapped UDP IP"), value: "\(ip)\(portStr)\(msStr)", mono: true)
                 } else if let err = stun.error {
                     Label(err, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                 }
@@ -386,22 +386,22 @@ struct LeakCheckView: View {
     // MARK: - 3. DNS Leak Card
 
     private var dnsLeakCard: some View {
-        Card("DNS Leak Test", symbol: "drop.triangle",
+        Card(L10n.tr("DNS Leak Test"), symbol: "drop.triangle",
              trailing: AnyView(
                 dnsLeak == nil
-                ? Pill(text: "Not run", color: .secondary)
+                ? Pill(text: L10n.tr("Not run"), color: .secondary)
                 : (hasDNSLeak
-                   ? Pill(text: "DNS Leak", color: .red, symbol: "exclamationmark.octagon")
-                   : Pill(text: "No DNS Leak", color: .green, symbol: "checkmark.shield"))
+                   ? Pill(text: L10n.tr("DNS Leak"), color: .red, symbol: "exclamationmark.octagon")
+                   : Pill(text: L10n.tr("No DNS Leak"), color: .green, symbol: "checkmark.shield"))
              )) {
-            Text("Resolves unique test hostnames via bash.ws to see which DNS resolvers actually handle your queries.")
+            Text(L10n.tr("Resolves unique test hostnames via bash.ws to see which DNS resolvers actually handle your queries."))
                 .font(.callout).foregroundStyle(.secondary)
             if let err = dnsLeakError {
                 Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
             if let leak = dnsLeak {
                 ForEach(leak.servers) { s in
-                    KeyValueRow(key: "DNS resolver", value: "\(s.flag ?? "") \(s.ip) · \(s.country ?? "") \(s.asn ?? "")", mono: false)
+                    KeyValueRow(key: L10n.tr("DNS resolver"), value: "\(s.flag ?? "") \(s.ip) · \(s.country ?? "") \(s.asn ?? "")", mono: false)
                 }
                 if let c = leak.conclusion {
                     Label(c, systemImage: hasDNSLeak ? "exclamationmark.octagon.fill" : "checkmark.shield.fill")
@@ -414,12 +414,12 @@ struct LeakCheckView: View {
     // MARK: - 4. IP / Domain WHOIS & ASN Lookup
 
     private var whoisCard: some View {
-        Card("IP / Domain Lookup & WHOIS", symbol: "magnifyingglass.circle") {
-            Text("Inspect geolocation, ASN, Reverse DNS (PTR), and WHOIS ownership for any IP address or domain.")
+        Card(L10n.tr("IP / Domain Lookup & WHOIS"), symbol: "magnifyingglass.circle") {
+            Text(L10n.tr("Inspect geolocation, ASN, Reverse DNS (PTR), and WHOIS ownership for any IP address or domain."))
                 .font(.callout).foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
-                TextField("IP or domain (e.g. 1.1.1.1 or example.com)", text: $lookupQuery)
+                TextField(L10n.tr("IP or domain (e.g. 1.1.1.1 or example.com)"), text: $lookupQuery)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
                     .onSubmit { Task { await runLookup() } }
@@ -430,7 +430,7 @@ struct LeakCheckView: View {
                     if lookingUp {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("Lookup", systemImage: "magnifyingglass")
+                        Label(L10n.tr("Lookup"), systemImage: "magnifyingglass")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -440,20 +440,20 @@ struct LeakCheckView: View {
             if let res = lookupResult {
                 Divider()
                 if !res.resolvedIPs.isEmpty {
-                    KeyValueRow(key: "Resolved IP(s)", value: res.resolvedIPs.joined(separator: ", "), mono: true)
+                    KeyValueRow(key: L10n.tr("Resolved IP(s)"), value: res.resolvedIPs.joined(separator: ", "), mono: true)
                 }
                 if let ptr = res.ptr {
-                    KeyValueRow(key: "Reverse DNS (PTR)", value: ptr, mono: true)
+                    KeyValueRow(key: L10n.tr("Reverse DNS (PTR)"), value: ptr, mono: true)
                 }
                 if let id = res.identity {
-                    KeyValueRow(key: "Location & ISP", value: "\(id.flag ?? "") \(id.location) · \(id.org ?? "")", mono: false)
+                    KeyValueRow(key: L10n.tr("Location & ISP"), value: "\(id.flag ?? "") \(id.location) · \(id.org ?? "")", mono: false)
                     if let tz = id.timezone {
-                        KeyValueRow(key: "Timezone", value: tz, mono: false)
+                        KeyValueRow(key: L10n.tr("Timezone"), value: tz, mono: false)
                     }
                 }
                 if !res.whoisSummary.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("WHOIS Summary").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(L10n.tr("WHOIS Summary")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         ForEach(res.whoisSummary, id: \.self) { line in
                             Text(line).font(.caption.monospaced())
                         }
@@ -461,7 +461,7 @@ struct LeakCheckView: View {
                     .padding(.top, 4)
                 }
                 HStack {
-                    Toggle("Show raw WHOIS", isOn: $showRawWhois)
+                    Toggle(L10n.tr("Show raw WHOIS"), isOn: $showRawWhois)
                         .toggleStyle(.checkbox)
                         .font(.caption)
                     Spacer()
@@ -494,7 +494,7 @@ struct LeakCheckView: View {
         let directIf = interfaces.first(where: { $0.type == .wifi || $0.type == .wiredEthernet })
         let directTitle = directIf.map { model.displayName($0.name) } ?? ""
 
-        async let defProbe = Probes.probePath(id: "default", title: "Default Path", interface: nil)
+        async let defProbe = Probes.probePath(id: "default", title: L10n.tr("Default Path"), interface: nil)
         async let dirProbe: (PublicIPResult, [String])? = {
             guard let directIf, hasTunnel else { return nil }
             return await Probes.probePath(id: directIf.name, title: directTitle, interface: directIf)

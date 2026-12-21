@@ -167,22 +167,22 @@ struct DNSView: View {
     // MARK: - 1. Saved DNS Servers (Rabbit-style reusable list)
 
     private var savedDNSCard: some View {
-        Card("Saved DNS servers", symbol: "server.rack") {
-            Text("Save DNS servers you use often (for example an internal office DNS or Google DNS) so you can pick them from a dropdown when adding domains below.")
+        Card(L10n.tr("Saved DNS servers"), symbol: "server.rack") {
+            Text(L10n.tr("Save DNS servers you use often (for example an internal office DNS or Google DNS) so you can pick them from a dropdown when adding domains below."))
                 .font(.callout).foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
-                TextField("Name (e.g. Office DNS)", text: $newDNSName)
+                TextField(L10n.tr("Name (e.g. Office DNS)"), text: $newDNSName)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 190)
                     .onSubmit(addSavedDNS)
-                TextField("IP address (e.g. 8.8.8.8)", text: $newDNSIP)
+                TextField(L10n.tr("IP address (e.g. 8.8.8.8)"), text: $newDNSIP)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
                     .frame(width: 190)
                     .onSubmit(addSavedDNS)
                 Button(action: addSavedDNS) {
-                    Label("Add DNS", systemImage: "plus")
+                    Label(L10n.tr("Add DNS"), systemImage: "plus")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(newDNSName.trimmingCharacters(in: .whitespaces).isEmpty || newDNSIP.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -195,7 +195,7 @@ struct DNSView: View {
 
             // Quick-add preset buttons
             HStack(spacing: 8) {
-                Text("Presets:")
+                Text(L10n.tr("Presets:"))
                     .font(.caption).foregroundStyle(.secondary)
                 presetDNSButton(name: "Google DNS", ip: "8.8.8.8")
                 presetDNSButton(name: "Cloudflare", ip: "1.1.1.1")
@@ -225,7 +225,7 @@ struct DNSView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("Remove \(server.name)")
+                                .help(L10n.tr("Remove %@", server.name))
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -255,8 +255,8 @@ struct DNSView: View {
     private func addSavedDNS() {
         let name = newDNSName.trimmingCharacters(in: .whitespacesAndNewlines)
         let ip = newDNSIP.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { dnsFormError = "Enter a name for this DNS server."; return }
-        guard IPv4.isValid(ip) else { dnsFormError = "Enter a valid IPv4 address (e.g. 8.8.8.8)."; return }
+        guard !name.isEmpty else { dnsFormError = L10n.tr("Enter a name for this DNS server."); return }
+        guard IPv4.isValid(ip) else { dnsFormError = L10n.tr("Enter a valid IPv4 address (e.g. 8.8.8.8)."); return }
         guard !savedDNS.contains(where: { $0.ip == ip }) else { dnsFormError = "\(ip) is already saved."; return }
         let server = SavedDNSServer(name: name, ip: ip)
         savedDNS.append(server)
@@ -276,21 +276,21 @@ struct DNSView: View {
     // MARK: - 2. Per-domain DNS routing (inline quick-add + friendly DNS picker)
 
     private var perDomainCard: some View {
-        Card("Per-domain DNS", symbol: "arrow.triangle.branch",
-             trailing: AnyView(Button { editing = DomainResolver(domain: "", nameservers: []) } label: { Label("Advanced…", systemImage: "slider.horizontal.3") })) {
-            Text("Send lookups for a domain and its subdomains to a specific DNS server. Written to /etc/resolver by the background service so internal domains work even when a full-tunnel VPN is connected.")
+        Card(L10n.tr("Per-domain DNS"), symbol: "arrow.triangle.branch",
+             trailing: AnyView(Button { editing = DomainResolver(domain: "", nameservers: []) } label: { Label(L10n.tr("Advanced…"), systemImage: "slider.horizontal.3") })) {
+            Text(L10n.tr("Send lookups for a domain and its subdomains to a specific DNS server. Written to /etc/resolver by the background service so internal domains work even when a full-tunnel VPN is connected."))
                 .font(.callout).foregroundStyle(.secondary)
 
             // Quick inline add row
             HStack(spacing: 8) {
-                TextField("Domain (e.g. app.example.com)", text: $newDomain)
+                TextField(L10n.tr("Domain (e.g. app.example.com)"), text: $newDomain)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
                     .onSubmit(quickAddDomainResolver)
 
                 Picker("DNS", selection: $selectedDNSID) {
                     if savedDNS.isEmpty {
-                        Text("Add a DNS above").tag(UUID?.none)
+                        Text(L10n.tr("Add a DNS above")).tag(UUID?.none)
                     } else {
                         ForEach(savedDNS) { server in
                             Text(server.displayLabel).tag(UUID?.some(server.id))
@@ -301,7 +301,7 @@ struct DNSView: View {
                 .frame(width: 210)
 
                 Button(action: quickAddDomainResolver) {
-                    Label("Add", systemImage: "plus")
+                    Label(L10n.tr("Add"), systemImage: "plus")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty || savedDNS.isEmpty)
@@ -312,7 +312,7 @@ struct DNSView: View {
             }
 
             if model.workspace.automation.resolvers.isEmpty {
-                Text("No per-domain DNS rules yet. Add a domain above and click Apply.")
+                Text(L10n.tr("No per-domain DNS rules yet. Add a domain above and click Apply."))
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.vertical, 6)
             } else {
@@ -343,9 +343,9 @@ struct DNSView: View {
                         Spacer()
 
                         if model.net.helperStatus?.resolvers?.active.contains(r.domain.lowercased()) == true {
-                            Pill(text: "Active", color: .green)
+                            Pill(text: L10n.tr("Active"), color: .green)
                         }
-                        Button("Edit…") { editing = r }
+                        Button(L10n.tr("Edit…")) { editing = r }
                             .controlSize(.small)
                         Button(role: .destructive) {
                             model.workspace.automation.resolvers.removeAll { $0.id == r.id }
@@ -365,7 +365,7 @@ struct DNSView: View {
             let foreign = model.net.resolverFiles.filter { !$0.managed }
             if !foreign.isEmpty {
                 Divider()
-                Text("Other files in /etc/resolver (not managed by BlueIPRouter)").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.tr("Other files in /etc/resolver (not managed by BlueIPRouter)")).font(.caption).foregroundStyle(.secondary)
                 ForEach(foreign, id: \.domain) { f in
                     Text("*.\(f.domain) → \(f.nameservers.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
@@ -376,7 +376,7 @@ struct DNSView: View {
     private func quickAddDomainResolver() {
         let domain = newDomain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let dnsID = selectedDNSID, let server = savedDNS.first(where: { $0.id == dnsID }) else {
-            domainFormError = "Select or add a saved DNS server first."
+            domainFormError = L10n.tr("Select or add a saved DNS server first.")
             return
         }
         let candidate = DomainResolver(domain: domain, nameservers: [server.ip], enabled: true)
@@ -397,12 +397,12 @@ struct DNSView: View {
     // MARK: - 3. Active macOS resolvers
 
     private var systemCard: some View {
-        Card("Resolvers macOS uses", symbol: "list.bullet.rectangle") {
-            if resolvers.isEmpty { Text("Loading…").foregroundStyle(.secondary) }
+        Card(L10n.tr("Resolvers macOS uses"), symbol: "list.bullet.rectangle") {
+            if resolvers.isEmpty { Text(L10n.tr("Loading…")).foregroundStyle(.secondary) }
             ForEach(resolvers) { r in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(r.domain.map { "For *.\($0)" } ?? "Default (all other names)").fontWeight(.medium)
+                        Text(r.domain.map { L10n.tr("For *.%@", $0) } ?? L10n.tr("Default (all other names)")).fontWeight(.medium)
                         if let i = r.interface { Pill(text: "\(model.displayName(i)) (\(i))", color: .secondary) }
                         Spacer()
                     }
@@ -410,9 +410,9 @@ struct DNSView: View {
                         HStack {
                             Text(friendlyLabel(for: ns)).font(.callout.monospaced())
                             if let via = r.paths[ns] {
-                                Text("reached via \(model.displayName(via)) (\(via))").font(.caption).foregroundStyle(.secondary)
+                                Text(L10n.tr("reached via %@ (%@)", model.displayName(via), via)).font(.caption).foregroundStyle(.secondary)
                                 if let tunnel, via != tunnel, !(IPv4.isPrivate(ns) && r.domain != nil) {
-                                    Pill(text: "Outside the VPN tunnel", color: .orange, symbol: "exclamationmark.triangle")
+                                    Pill(text: L10n.tr("Outside the VPN tunnel"), color: .orange, symbol: "exclamationmark.triangle")
                                 }
                             }
                         }
@@ -420,7 +420,7 @@ struct DNSView: View {
                 }
                 Divider()
             }
-            Text("A resolver reached outside the tunnel sees which sites you look up. Fix it with a per-domain resolver above, DNS settings on the adapter, or the VPN's own DNS option.")
+            Text(L10n.tr("A resolver reached outside the tunnel sees which sites you look up. Fix it with a per-domain resolver above, DNS settings on the adapter, or the VPN's own DNS option."))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -490,7 +490,7 @@ struct ResolverEditor: View {
             }
             if !savedDNS.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Click to insert a saved DNS:").font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.tr("Click to insert a saved DNS:")).font(.caption).foregroundStyle(.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(savedDNS) { server in

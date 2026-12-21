@@ -145,15 +145,15 @@ struct SidebarFooter: View {
                     if model.checkingForUpdates {
                         HStack(spacing: 4) {
                             ProgressView().controlSize(.mini)
-                            Text("Checking…")
+                            Text(L10n.tr("Checking…"))
                         }
                     } else if let update = model.availableUpdate {
                         HStack(spacing: 4) {
                             Circle().fill(Color.green).frame(width: 6, height: 6)
-                            Text("Update \(update.version)")
+                            Text(L10n.tr("Update %@", update.version))
                         }
                     } else {
-                        Text("Check Update")
+                        Text(L10n.tr("Check Update"))
                     }
                 }
                 .buttonStyle(.link)
