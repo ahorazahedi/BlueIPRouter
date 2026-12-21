@@ -46,8 +46,10 @@ struct SettingsView: View {
     private func languageLabel(_ lang: AppLanguage) -> String {
         switch lang {
         case .system: return L10n.tr("System (Auto)")
-        case .ru: return "Русский"
         case .en: return "English"
+        case .ru: return "Русский"
+        case .de: return "Deutsch"
+        case .fr: return "Français"
         }
     }
 

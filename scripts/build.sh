@@ -91,6 +91,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <array>
     <string>en</string>
     <string>ru</string>
+    <string>de</string>
+    <string>fr</string>
   </array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>

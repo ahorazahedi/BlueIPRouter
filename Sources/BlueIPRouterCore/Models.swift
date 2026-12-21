@@ -44,18 +44,18 @@ public enum RouteVia: Codable, Hashable, Sendable {
 
     public var modeLabel: String {
         switch self {
-        case .interfaceRouter: return CoreL10n.tr("Interface router", "Роутер интерфейса")
-        case .interfaceDirect: return CoreL10n.tr("Direct on interface", "Напрямую через интерфейс")
-        case .gateway: return CoreL10n.tr("Specific gateway", "Указанный шлюз")
+        case .interfaceRouter: return CoreL10n.tr("Interface router")
+        case .interfaceDirect: return CoreL10n.tr("Direct on interface")
+        case .gateway: return CoreL10n.tr("Specific gateway")
         }
     }
 
     public var validationError: String? {
         switch self {
         case .interfaceRouter(let i), .interfaceDirect(let i):
-            return Validation.isInterfaceName(i) ? nil : CoreL10n.tr("Choose a valid interface", "Выберите корректный интерфейс")
+            return Validation.isInterfaceName(i) ? nil : CoreL10n.tr("Choose a valid interface")
         case .gateway(let g):
-            return IPv4.isValid(g) ? nil : CoreL10n.tr("Gateway must be an IPv4 address", "Шлюз должен быть IPv4-адресом")
+            return IPv4.isValid(g) ? nil : CoreL10n.tr("Gateway must be an IPv4 address")
         }
     }
 }
@@ -94,9 +94,9 @@ public struct RouteRule: Codable, Identifiable, Hashable, Sendable {
 
     public var validationErrors: [String] {
         var errors: [String] = []
-        if name.trimmingCharacters(in: .whitespaces).isEmpty { errors.append(CoreL10n.tr("Name is required", "Укажите название")) }
-        if destinations.isEmpty { errors.append(CoreL10n.tr("Add at least one IP, network or domain", "Добавьте хотя бы один IP, подсеть или домен")) }
-        for bad in invalidDestinations { errors.append(CoreL10n.tr("“%@” is not a valid IPv4 address, CIDR network or domain", "«%@» не является корректным IPv4-адресом, подсетью CIDR или доменом", bad)) }
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { errors.append(CoreL10n.tr("Name is required")) }
+        if destinations.isEmpty { errors.append(CoreL10n.tr("Add at least one IP, network or domain")) }
+        for bad in invalidDestinations { errors.append(CoreL10n.tr("“%@” is not a valid IPv4 address, CIDR network or domain", bad)) }
         if let e = via.validationError { errors.append(e) }
         return errors
     }
@@ -139,9 +139,9 @@ public enum Destination: Hashable, Sendable {
 
     public var kindLabel: String {
         switch self {
-        case .host: return CoreL10n.tr("Host", "Хост")
-        case .network: return CoreL10n.tr("Network", "Сеть")
-        case .domain: return CoreL10n.tr("Domain", "Домен")
+        case .host: return CoreL10n.tr("Host")
+        case .network: return CoreL10n.tr("Network")
+        case .domain: return CoreL10n.tr("Domain")
         }
     }
 
@@ -190,7 +190,7 @@ public struct ManagedRoute: Codable, Hashable, Sendable, Identifiable {
         switch (gateway, interface) {
         case let (g?, i?): return "\(g) (\(i))"
         case let (g?, nil): return g
-        case let (nil, i?): return CoreL10n.tr("direct on %@", "напрямую через %@", i)
+        case let (nil, i?): return CoreL10n.tr("direct on %@", i)
         default: return "?"
         }
     }
