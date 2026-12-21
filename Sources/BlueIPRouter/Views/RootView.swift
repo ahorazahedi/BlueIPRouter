@@ -22,6 +22,7 @@ struct RootView: View {
                     row(.routes)
                     row(.pathCheck)
                     row(.dns)
+                    row(.leakCheck)
                 }
                 Section(L10n.tr("System")) {
                     row(.adapters)
@@ -45,6 +46,7 @@ struct RootView: View {
                 case .profiles: ProfilesView()
                 case .blockList: BlockListView()
                 case .dns: DNSView()
+                case .leakCheck: LeakCheckView()
                 case .automation: AutomationView()
                 case .rules: RulesView()
                 case .killSwitch: KillSwitchView()
@@ -126,6 +128,39 @@ struct SidebarFooter: View {
             }
             Text(L10n.tr("Updated %@", model.net.takenAt.formatted(date: .omitted, time: .standard)))
                 .font(.caption2).foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                Text("v\(BIR.version)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Text("•")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Button {
+                    if let update = model.availableUpdate {
+                        NSWorkspace.shared.open(update.downloadURL ?? update.pageURL)
+                    } else {
+                        Task { await model.checkForUpdates(manual: true) }
+                    }
+                } label: {
+                    if model.checkingForUpdates {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("Checking…")
+                        }
+                    } else if let update = model.availableUpdate {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Text("Update \(update.version)")
+                        }
+                    } else {
+                        Text("Check Update")
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(model.availableUpdate != nil ? Color.green : Color.blue)
+                .disabled(model.checkingForUpdates)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 10)

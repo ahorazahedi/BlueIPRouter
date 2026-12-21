@@ -5,7 +5,7 @@ import Observation
 import UniformTypeIdentifiers
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
-    case dashboard, connections, traffic, speedTest, rules, profiles, killSwitch, blockList, routes, pathCheck, dns, adapters, automation, service, backup, activity, about
+    case dashboard, connections, traffic, speedTest, rules, profiles, killSwitch, blockList, routes, pathCheck, dns, leakCheck, adapters, automation, service, backup, activity, about
 
     var id: String { rawValue }
     var title: String {
@@ -17,6 +17,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .profiles: return L10n.tr("Profiles")
         case .blockList: return L10n.tr("Block List")
         case .dns: return L10n.tr("DNS")
+        case .leakCheck: return L10n.tr("Leak Check")
         case .automation: return L10n.tr("Automation")
         case .rules: return L10n.tr("Routing Rules")
         case .killSwitch: return L10n.tr("Kill Switch")
@@ -38,6 +39,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .profiles: return "square.stack.3d.up"
         case .blockList: return "nosign"
         case .dns: return "server.rack"
+        case .leakCheck: return "shield.lefthalf.filled"
         case .automation: return "bolt.badge.automatic"
         case .rules: return "arrow.triangle.branch"
         case .killSwitch: return "hand.raised.square.on.square"
