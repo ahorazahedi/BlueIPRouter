@@ -1,4 +1,4 @@
-# BlueIPRouter
+<h1><img src="docs/banner.png" alt="BlueIPRouter: choose how traffic leaves your Mac, site by site. Developed with love by the BlueDopamine team" width="100%"></h1>
 
 A native macOS app for choosing how traffic leaves your Mac, one destination at a time. Send a domain or IP straight out of Wi-Fi past a full-tunnel VPN, send a network through a site VPN, and block chosen services if the VPN drops. It does this in the kernel routing table and the built-in `pf` firewall, so your VPN client's configuration is never touched.
 
@@ -42,11 +42,17 @@ Unapplied changes show in one bar at the bottom of the window, with Review, Disc
 
 ## Install
 
-No Terminal needed.
+You can do all of this without Terminal. Step 3 also has an optional one-line command.
 
-1. Download `BlueIPRouter-<version>.zip` from the [latest release] (Apple Silicon; Intel Macs see *Build from source*)(https://github.com/ahorazahedi/BlueIPRouter/releases/latest) and unzip it.
+1. Download `BlueIPRouter-<version>.zip` from the [latest release](https://github.com/ahorazahedi/BlueIPRouter/releases/latest) (Apple Silicon; Intel Macs see *Build from source*) and unzip it.
 2. Drag **BlueIPRouter.app** into **Applications**.
 3. Open it. The first time, macOS may say it cannot verify the developer, because the app is not notarized. Click **Done**, then open **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to BlueIPRouter.
+
+   Or run this in Terminal before you open the app. It removes the quarantine flag macOS puts on downloads, so the warning does not appear:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/BlueIPRouter.app
+   ```
 4. The **Setup Assistant** opens. Install the background service (one administrator password), choose whether the app opens at login, and import any static routes you already have.
 
 From then on, everything is controlled from the app:
